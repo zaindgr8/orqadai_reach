@@ -1,0 +1,27 @@
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+
+# Virtual environments & Python artifacts
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+
+# Runtime data & local state
+data/
+.claude/
+*.db
+*.sqlite
+*.sqlite3
+
+# Archives & OS files
+*.zip
+.DS_Store
+readme
