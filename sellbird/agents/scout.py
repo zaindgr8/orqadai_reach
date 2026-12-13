@@ -57,6 +57,46 @@ logger = logging.getLogger("sellbird.scout")
 
 # Max queries per cycle to avoid rate limits
 MAX_QUERIES_PER_CYCLE = 3
+
+# A site that writes ABOUT an industry rather than working in it: market
+# research and report publishers rank for "dental UAE" and the like.
+_PUBLISHER_RE = re.compile(
+    r"\b(?:market (?:research|size|share|report|analysis|forecast|intelligence|insights?)"
+    r"|industry (?:reports?|analysis|research|insights?)|research reports?"
+    r"|syndicated research|business intelligence reports?)\b", re.I)
+# Words in an ICP industry that say nothing about what a business does.
+_GENERIC_INDUSTRY_WORDS = {"company", "companies", "business", "businesses", "service",
+                           "services", "firm", "firms", "industry", "sector", "and", "the"}
+
+
+def _industry_stems(industry: str) -> list[str]:
+    """The words of ``industry`` that identify a business, cut to a stem so
+    "Dental Clinics" also finds "dentist" and "clinic"."""
+    words = [w for w in re.findall(r"[a-z]+", fold_accents(industry).lower())
+             if len(w) >= 3 and w not in _GENERIC_INDUSTRY_WORDS]
+    return [w[:max(4, len(w) - 2)] if len(w) > 4 else w for w in words]
+
+
+def industry_on_site(industries: list[str], title: str, description: str, html: str) -> str | None:
+    """Which of ``industries`` a company's own homepage shows it works in.
+
+    "" when no industry is configured (nothing to check), None when the site
+    is a research or report publisher, or names none of them. A web search
+    for an industry turns up publishers and unrelated pages; labelling each
+    with the searched industry put them in that industry's campaign."""
+    industries = [i for i in industries or [] if (i or "").strip()]
+    if not industries:
+        return ""
+    if _PUBLISHER_RE.search(f"{title} {description}"):
+        return None
+    soup = BeautifulSoup(html[:400_000], "html.parser") if html else None
+    body = soup.get_text(" ") if soup is not None else ""
+    text = fold_accents(f"{title} {description} {body}").lower()
+    for industry in industries:
+        stems = _industry_stems(industry)
+        if stems and any(re.search(rf"\b{re.escape(stem)}", text) for stem in stems):
+            return industry
+    return None
 # Delay between search requests (seconds)
 SEARCH_DELAY = (2, 5)
 
@@ -945,7 +985,25 @@ class Scout:
                     f"Scout: {domain} is on compliance.do_not_contact ({entry}); skipping.")
                 continue
             unique.append(c)
-        companies = unique[:MAX_COMPANIES_PER_CYCLE]
+        # Keep only companies whose own homepage shows they work in one of
+        # the ICP industries, and label each with that industry rather than
+        # the first one configured.
+        fitting = []
+        for c in unique:
+            html = c.get("_homepage_html") or ""
+            if not html:
+                fitting.append(c)      # from a directory page: not read yet
+                continue
+            industry = industry_on_site(self.config.icp.industries, c.get("name", ""),
+                                        c.get("description", ""), html)
+            if industry is None:
+                logger.info(f"Scout: {c['domain']} isn't in a target industry "
+                            "(or publishes research about it); skipping.")
+                continue
+            if industry:
+                c["industry"] = industry
+            fitting.append(c)
+        companies = fitting[:MAX_COMPANIES_PER_CYCLE]
 
         logger.info(f"Scout: Found {len(companies)} candidate companies.")
 
@@ -2143,6 +2201,15 @@ Respond ONLY with the JSON array."""
             "boardgamegeek.com", "team-bhp.com", "hackaday.com",
             "instructables.com", "thingiverse.com", "printables.com",
             "cults3d.com", "grabcad.com",
+            # Market research and report publishers.
+            "mordorintelligence.com", "grandviewresearch.com", "marketsandmarkets.com",
+            "fortunebusinessinsights.com", "imarcgroup.com", "researchandmarkets.com",
+            "alliedmarketresearch.com", "precedenceresearch.com", "statista.com",
+            "ibisworld.com", "expertmarketresearch.com", "6wresearch.com",
+            "kenresearch.com", "technavio.com", "businessresearchinsights.com",
+            "verifiedmarketresearch.com", "marketresearchfuture.com",
+            "transparencymarketresearch.com", "futuremarketinsights.com",
+            "globenewswire.com", "prnewswire.com", "businesswire.com",
         }
         if domain in noise:
             return True

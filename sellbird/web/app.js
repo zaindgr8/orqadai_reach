@@ -2792,6 +2792,45 @@ async function loadProspects() {
   renderContacts();
 }
 
+// Bring your own leads in: a CSV file or a pasted list.
+function toggleImport() {
+  const panel = document.getElementById('import-panel');
+  const btn = document.getElementById('import-toggle');
+  panel.hidden = !panel.hidden;
+  btn.setAttribute('aria-expanded', String(!panel.hidden));
+  if (!panel.hidden) document.getElementById('import-text').focus();
+}
+
+async function importLeads(btn) {
+  const file = document.getElementById('import-file');
+  const box = document.getElementById('import-text');
+  const out = document.getElementById('import-result');
+  let text = box.value.trim();
+  if (file.files && file.files[0]) text = await file.files[0].text();
+  if (!text) { showToast('Choose a CSV file or paste some addresses first.', 'error'); return; }
+  btn.disabled = true;
+  out.textContent = 'Checking addresses. A long list takes a while.';
+  const res = await api('/api/people/import', {method: 'POST',
+    headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text})});
+  btn.disabled = false;
+  if (!res || !res.success) {
+    out.textContent = '';
+    showToast((res && res.error) || 'The import failed.', 'error');
+    return;
+  }
+  const c = res.counts || {};
+  const parts = [plural(c.added || 0, 'person', 'people') + ' added'];
+  if (c.added) parts.push((c.verified || 0) + ' verified, ' + (c.risky || 0) + ' catch-all, ' +
+    (c.guess || 0) + ' unchecked (never sent to)');
+  if (c.already_here) parts.push(c.already_here + ' already in People');
+  if (c.never_email) parts.push(c.never_email + ' on your never-email list');
+  if (c.invalid) parts.push(c.invalid + ' addresses that don\'t exist');
+  if ((res.problems || []).length) parts.push(plural(res.problems.length, 'row', 'rows') + ' left out');
+  out.textContent = parts.join(' · ');
+  showToast(plural(c.added || 0, 'person', 'people') + ' imported.', 'success');
+  if (c.added) { box.value = ''; file.value = ''; loadProspects(); }
+}
+
 // A quiet way from People to what Orqad AI Reach looks for: the signals you confirmed.
 async function lookingFor() {
   const el = document.getElementById('people-signals');

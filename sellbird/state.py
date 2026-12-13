@@ -2151,6 +2151,31 @@ class StateManager:
             await db.commit()
             return cursor.rowcount
 
+    async def resign_waiting_drafts(self, old_name: str, new_name: str) -> int:
+        """Cold emails not sent yet, signed with ``old_name`` by the Writer,
+        signed with ``new_name`` instead: after the sender's name changes,
+        drafts already written would otherwise go out under the old one.
+        Returns how many changed."""
+        from sellbird.email_style import resign
+        changed = 0
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(
+                "SELECT id, body FROM outbox WHERE kind = 'sequence' "
+                "AND status IN ('pending_review', 'approved')"
+            ) as cur:
+                rows = await cur.fetchall()
+            for row in rows:
+                body = resign(row["body"], old_name, new_name)
+                if body != row["body"]:
+                    await db.execute(
+                        "UPDATE outbox SET body = ?, updated_at = ? WHERE id = ? "
+                        "AND status IN ('pending_review', 'approved')",
+                        (body, _utcnow().isoformat(), row["id"]))
+                    changed += 1
+            await db.commit()
+        return changed
+
     async def restore_hand_cancelled_outbox(self, prospect_id: str, reason: str) -> int:
         """Undo a cancel made with `reason`: those items go back for review.
 

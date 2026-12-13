@@ -901,13 +901,33 @@ async def save_company_route(request: Request):
     fields = (body or {}).get("fields")
     if not isinstance(fields, dict) or not fields:
         return JSONResponse({"success": False, "message": "Nothing to save."}, status_code=400)
+    config_file = _offer_config_file()
+    old_name = _persona_name(config_file) if section == "persona" else ""
     try:
-        save_company(_offer_config_file(), section, fields)
+        save_company(config_file, section, fields)
     except ValueError as e:
         return JSONResponse({"success": False, "message": f"Not saved: {e}."}, status_code=400)
     except Exception as e:
         return JSONResponse({"success": False, "message": f"Couldn't save: {e}"}, status_code=500)
-    return {"success": True, "message": "Saved. New emails use it from the next draft."}
+    message = "Saved. New emails use it from the next draft."
+    new_name = _persona_name(config_file) if section == "persona" else ""
+    if old_name and new_name and old_name != new_name:
+        state = _state()
+        await state.init_db()
+        resigned = await state.resign_waiting_drafts(old_name, new_name)
+        if resigned:
+            message += (f" {resigned} email{'s' if resigned != 1 else ''} waiting to go out "
+                        f"now sign{'' if resigned != 1 else 's'} off as {new_name.split(' ')[0]}.")
+    return {"success": True, "message": message}
+
+
+def _persona_name(config_file: Path) -> str:
+    """persona.name as saved in ``config_file``, or ""."""
+    try:
+        data = yaml.safe_load(config_file.read_text(encoding="utf-8")) or {}
+        return str(((data.get("persona") or {}).get("name")) or "").strip()
+    except Exception:
+        return ""
 
 
 @app.post("/api/offer/propose")
@@ -1562,6 +1582,36 @@ async def get_leads():
         }
     except Exception as e:
         return {"error": str(e)}
+
+
+@app.post("/api/people/import")
+async def import_people_route(request: Request):
+    """Bring your own people in: {"text": a CSV with a header row, or a
+    pasted list of addresses}. Each address is checked as a found one is.
+    People land in People with the source "import"; nobody is emailed until
+    the Writer puts them in a campaign."""
+    from sellbird import importer
+    from sellbird.config import load_env
+    from sellbird.integrations.email_finder import verify_published_address
+    body = await _json_body(request)
+    text = str(body.get("text") or "")
+    if len(text) > 5_000_000:
+        return JSONResponse({"success": False, "error": "That file is over 5 MB. Split it."},
+                            status_code=400)
+    people, problems = importer.read_rows(text)
+    if not people:
+        return JSONResponse({"success": False, "error": problems[0] if problems
+                             else "No email addresses found.", "problems": problems[:20]},
+                            status_code=400)
+    state = _state()
+    await state.init_db()
+    env = load_env()
+
+    async def check(email: str) -> str:
+        return await verify_published_address(email, env)
+
+    counts = await importer.import_people(state, people, check=check, by=_who(request))
+    return {"success": True, "rows": len(people), "counts": counts, "problems": problems[:20]}
 
 
 @app.post("/api/leads")

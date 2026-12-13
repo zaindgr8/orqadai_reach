@@ -1,8 +1,11 @@
 """Bring your own list in: ``sellbird import people.csv``.
 
 A CSV with a header row. Only ``email`` is required; ``first_name``,
-``last_name`` (or one ``name`` column), ``title``, ``company``, ``phone`` and
-``linkedin_url`` are used when present, under the usual spellings. Each
+``last_name`` (or one ``name`` column), ``title``, ``company``, ``phone``,
+``linkedin_url`` and ``industry`` are used when present, under the usual
+spellings. A pasted list with no header works too: one address per line, or
+"Name <address>" as a mail client copies it. ``industry`` decides which
+campaign a person is written into, as it does for people Sellbird finds. Each
 address is checked the same way a found one is, so an imported person is
 labelled verified, risky, invalid or guess, and a guess is never sent to.
 
@@ -34,6 +37,7 @@ _COLUMNS = {
     "company": ("company", "companyname", "organization", "organisation", "account", "business"),
     "phone": ("phone", "phonenumber", "mobile", "cell", "telephone"),
     "linkedin_url": ("linkedin", "linkedinurl", "linkedinprofile"),
+    "industry": ("industry", "sector", "vertical", "niche"),
 }
 
 
@@ -45,11 +49,42 @@ def _clean(value, limit: int = 200) -> str:
     return re.sub(r"\s+", " ", str(value or "")).strip()[:limit]
 
 
+# "Jane Doe <jane@acme.example>" or a bare address, as pasted from a mail client.
+_LIST_LINE = re.compile(r"^\s*(?:\"?([^\"<>,;]*?)\"?\s*<)?([^@\s,;<>]+@[^\s,;<>]+?)>?\s*$")
+
+
+def _is_plain_list(text: str) -> bool:
+    """A pasted list with no header row: its first line is an address."""
+    first = next((line for line in text.splitlines() if line.strip()), "")
+    return bool(_LIST_LINE.match(first)) or ("@" in first and "," not in first)
+
+
+def _plain_list_as_csv(text: str) -> str:
+    """One person per line (an address, or a name and an address in angle
+    brackets; commas, semicolons and spaces between addresses work too), as
+    a CSV with a name and an email column."""
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow(["name", "email"])
+    for line in text.splitlines():
+        match = _LIST_LINE.match(line)
+        if match:
+            writer.writerow([(match.group(1) or "").strip(), match.group(2)])
+            continue
+        for part in re.split(r"[\s,;]+", line):
+            if part.strip():
+                writer.writerow(["", part.strip("<>\"'")])
+    return out.getvalue()
+
+
 def read_rows(text: str) -> tuple[list[dict], list[str]]:
     """(people, problems). Each person is a dict of the fields above; a
     problem is one plain sentence about a row that was left out. A repeated
     address is kept once."""
-    reader = csv.DictReader(io.StringIO(text.lstrip("﻿")))
+    text = text.lstrip("﻿")
+    if _is_plain_list(text):
+        text = _plain_list_as_csv(text)
+    reader = csv.DictReader(io.StringIO(text))
     if not reader.fieldnames:
         return [], ["The file is empty."]
     column = {}
@@ -79,11 +114,13 @@ def read_rows(text: str) -> tuple[list[dict], list[str]]:
             first, _, last = get("name").partition(" ")
         people.append({"email": email, "first_name": first, "last_name": last.strip(),
                        "title": get("title"), "company": get("company"),
-                       "phone": get("phone")[:40], "linkedin_url": get("linkedin_url")})
+                       "phone": get("phone")[:40], "linkedin_url": get("linkedin_url"),
+                       "industry": get("industry")[:80]})
     return people, problems
 
 
-async def import_people(state, people: list[dict], *, check=None, dry_run: bool = False) -> dict:
+async def import_people(state, people: list[dict], *, check=None, dry_run: bool = False,
+                        by: str = "cli") -> dict:
     """Add these people. ``check`` is an async function that grades one
     address (verified, risky, invalid or guess); without it every address is
     a guess, which is never sent to. Returns the counts."""
@@ -111,11 +148,11 @@ async def import_people(state, people: list[dict], *, check=None, dry_run: bool 
             first_name=person["first_name"], last_name=person["last_name"], email=email,
             email_status=status, email_verified=status == "verified", phone=person["phone"],
             linkedin_url=person["linkedin_url"], title=person["title"], company=person["company"],
-            source="import")
+            industry=person.get("industry", ""), source="import")
         prospect_id = await state.add_prospect(prospect)
         await state.set_lead_source(prospect_id, "import")
         counts["added"] += 1
         counts[status if status in ("verified", "risky") else "guess"] += 1
     if not dry_run and counts["added"]:
-        await state.log_action("people_imported", "cli", {k: v for k, v in counts.items() if v})
+        await state.log_action("people_imported", by, {k: v for k, v in counts.items() if v})
     return counts

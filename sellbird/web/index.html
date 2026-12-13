@@ -435,8 +435,23 @@
     <div><h1 tabindex="-1">People</h1><p>Everyone Orqad AI Reach has found, how sure it is of their address, and where each one stands.</p></div>
     <div class="page-actions">
       <a class="lookfor" id="people-signals" href="#signals" onclick="goTab('signals');return false"><span>Looking for</span><svg class="icon chev" aria-hidden="true"><use href="#i-chevron"/></svg></a>
+      <button class="btn btn-primary btn-sm" id="import-toggle" aria-expanded="false" aria-controls="import-panel" onclick="toggleImport()">Import leads</button>
       <button class="btn btn-secondary btn-sm" onclick="downloadCsv('/api/export/prospects.csv', 'prospects.csv', this)"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Export deliverable</button>
       <button class="btn btn-ghost btn-sm" onclick="downloadCsv('/api/export/prospects.csv?all=true', 'prospects-all.csv', this)">Export all</button>
+    </div>
+  </div>
+  <div class="card" id="import-panel" hidden>
+    <h2>Import your own leads</h2>
+    <p class="lede">Upload a CSV with an <b>email</b> column (name, title, company, phone, LinkedIn and industry are used when present), or paste addresses, one per line. Each address is checked before it is added. Nobody is emailed until a campaign is written for them, and anyone on your never-email list is left out.</p>
+    <div class="form-row">
+      <label class="form-label" for="import-file">CSV file
+        <input class="form-input" id="import-file" type="file" accept=".csv,text/csv,text/plain"></label>
+    </div>
+    <label class="form-label" for="import-text" style="margin-top:12px">Or paste a list</label>
+    <textarea class="form-input" id="import-text" rows="6" placeholder="jane@acme.example&#10;Sam Lee &lt;sam@clinic.example&gt;&#10;&#10;or a CSV with a header row"></textarea>
+    <div class="form-row" style="margin-top:12px">
+      <button class="btn btn-primary btn-sm" id="import-go" onclick="importLeads(this)">Import</button>
+      <span id="import-result" role="status" aria-live="polite"></span>
     </div>
   </div>
   <div id="prospects-table"></div>
