@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 120" role="img" aria-label="Orqad AI Reach">
+  <rect width="520" height="120" rx="24" fill="#FFF9F1"/>
+  <circle cx="58" cy="56" r="34" fill="#5B3DF5"/>
+  <rect x="44" y="42" width="6" height="13" rx="3" fill="#FFF9F1"/>
+  <rect x="62" y="42" width="6" height="13" rx="3" fill="#FFF9F1"/>
+  <path d="M42 68c9 10 23 10 32 0" stroke="#FFF9F1" stroke-width="5.5" stroke-linecap="round" fill="none"/>
+  <circle cx="92" cy="92" r="8" fill="#5B3DF5"/>
+  <text x="118" y="76" font-family="Arial, Helvetica, sans-serif" font-size="54" font-weight="700" fill="#1B1A2E">orqad</text>
+  <rect x="292" y="34" width="62" height="40" rx="20" fill="#5B3DF5"/>
+  <text x="323" y="62" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="24" font-weight="700" fill="#FFF9F1">AI</text>
+  <rect x="364" y="34" width="128" height="40" rx="20" fill="#1B1A2E"/>
+  <text x="428" y="62" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="24" font-weight="700" fill="#FFF9F1">REACH</text>
+</svg>

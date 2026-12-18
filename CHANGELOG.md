@@ -1,11 +1,18 @@
 # Changelog
 
-Notable changes to Sellbird, called Harvey until 0.4.0. Dates are release dates; the format follows
+Notable changes to Orqad Reach (ORQAD AI (Reach) — AI-Powered Outreach & Reactivation). Dates are release dates; the format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) loosely and versions
-follow [semver](https://semver.org/), with the caveat that Harvey is pre-1.0 and
+follow [semver](https://semver.org/), with the caveat that Orqad Reach is pre-1.0 and
 minor versions can still change behaviour.
 
 ## [Unreleased]
+
+### Changed
+
+- **Rebranded to Orqad Reach** (ORQAD AI (Reach) — AI-Powered Outreach &
+  Reactivation): package `orqad_reach`, command `orqad-reach`, config
+  `orqad-reach.yaml`, `ORQAD_REACH_*` settings, Docker service
+  `orqad-reach`, and new Orqad Reach branding throughout.
 
 ### Fixed
 
@@ -14,7 +21,7 @@ minor versions can still change behaviour.
   password, a changed password) was logged and then reported as "no new
   replies", so replies to that inbox went unread, their follow-ups could still
   go out, and nothing on Today said so. The IMAP read now raises like the Gmail
-  and Microsoft readers do: sending is held, Today and `sellbird status` show
+  and Microsoft readers do: sending is held, Today and `orqad-reach status` show
   "couldn't read your inbox" with the inbox, the reason and the fix, and every
   failing inbox is named rather than only the last one.
 - **Drafts held by an unread inbox no longer stop prospecting and writing.**
@@ -25,15 +32,15 @@ minor versions can still change behaviour.
 
 ## [0.5.0] - 2026-11-24
 
-**Your sales team, inside your agent.** Sellbird now lives where you already
+**Your sales team, inside your agent.** Orqad Reach now lives where you already
 work: in Claude Code, Claude desktop and Codex.
 
-- **Connect in one click.** `sellbird connect`, or Connect in the dashboard
-  under Set up, Your agent, adds Sellbird to Claude Code, Claude desktop and
+- **Connect in one click.** `orqad-reach connect`, or Connect in the dashboard
+  under Set up, Your agent, adds Orqad Reach to Claude Code, Claude desktop and
   Codex. No config files to edit, no keys pasted anywhere. Your agent gets its
   own key with limited reach.
 - **Ask your agent "What needs me?"** It answers with a card in the chat: what
-  Sellbird did, what is waiting for your OK, how each campaign is doing. One
+  Orqad Reach did, what is waiting for your OK, how each campaign is doing. One
   click opens the full app beside the chat, already signed in.
 - **A new app, built around your agent.** A dock with six places (Today,
   Outbound, Inbound, People, Calendar, Numbers) and Set up. Pages open with
@@ -51,31 +58,29 @@ work: in Claude Code, Claude desktop and Codex.
 ```bash
 git pull
 pip install -e .
-sellbird connect        # once, to add Sellbird to your agents
-sellbird dashboard
+orqad-reach connect        # once, to add Orqad Reach to your agents
+orqad-reach dashboard
 ```
 
 - **Your data and settings are kept.** The database gains its new tables and
   columns on first start (stages, sources, events, consent, leads, mentions,
   social posts), and each person you already have gets a stage from their
-  status. Nothing is deleted. `sellbird.yaml`,
-  `sellbird.local.yaml`, `.env`, `prompts/` and `skills/` are left as they are,
+  status. Nothing is deleted. `orqad-reach.yaml`,
+  `orqad-reach.local.yaml`, `.env`, `prompts/` and `skills/` are left as they are,
   and your dashboard sign-in still works.
 - **No config change is required.** Everything new is off or waits for you
   until you turn it on: signals still need your confirmation, texting needs
   Twilio keys and a recorded yes per person, webhooks need an address under
   `webhooks:`, and form leads need `inbound.form_senders`. Sequences keep three
   emails unless you set `writer.sequence_length`.
-- **Reconnect your agents.** If you added Sellbird to Claude Code, Claude
-  desktop or Codex by hand (or with `sellbird mcp install`), run
-  `sellbird connect`: it shows the change, replaces the old entry on your yes
+- **Reconnect your agents.** If you added Orqad Reach to Claude Code, Claude
+  desktop or Codex by hand (or with `orqad-reach mcp install`), run
+  `orqad-reach connect`: it shows the change, replaces the old entry on your yes
   and keeps a copy of each settings file. Start a new Claude Code or Codex
   session; quit Claude desktop completely and open it again. Then ask "Open
-  Sellbird".
+  Orqad Reach".
 - **Bookmarks still work.** The dashboard's old tab names (`#inbox`,
   `#contacts` and so on) open the matching page in the new dock.
-- **Coming from Harvey (before 0.4)?** Your files are renamed on first run
-  as before: see "Upgrading from Harvey" in the README.
 
 ### Added
 
@@ -93,11 +98,11 @@ sellbird dashboard
   shift, a draft opens and closes smoothly and can reverse mid-way, and reduced
   motion keeps fades only.
 
-- **`sellbird connect`: Sellbird in your agent in one step.** It finds Claude
+- **`orqad-reach connect`: Orqad Reach in your agent in one step.** It finds Claude
   Code, Claude desktop and Codex on this machine, shows what it will add to
   each, and adds them all on one yes; `--remove` takes it out. Claude desktop
-  is a new target (`sellbird mcp install claude-desktop` too), edited with the
-  same care as the others: merge, backup, verify, never a token, and a Sellbird
+  is a new target (`orqad-reach mcp install claude-desktop` too), edited with the
+  same care as the others: merge, backup, verify, never a token, and an Orqad Reach
   entry it didn't write is left alone. The setup wizard ends by offering it, and Set up, Your agent has a
   Connect, Reconnect or Remove button for each agent. Those buttons answer
   only your own dashboard sign-in, never a browser pane your agent opened.
@@ -109,7 +114,7 @@ sellbird dashboard
   endings and a byte-order mark, and stops cleanly when another app has the
   file open.
 
-- **Sellbird inside your agent app.** `dashboard_open` gives your agent a
+- **Orqad Reach inside your agent app.** `dashboard_open` gives your agent a
   link that opens the full dashboard in its app's browser pane, signed in.
   The link carries a one-use code that lasts two minutes, never your
   dashboard token; Set up, Your agent lists signed-in panes and signs them
@@ -121,18 +126,18 @@ sellbird dashboard
 - **The dock has seven places, as in the approved prototype.** Outbound
   (waiting for you, replies, campaigns, finding businesses, signals, social)
   and Inbound (leads, texts, mentions) replace Inbox. Set up opens with
-  *Everything Sellbird does*: every part of the suite with its state and one
+  *Everything Orqad Reach does*: every part of the suite with its state and one
   button each. Views and filters are quiet text tabs on one line, a row that
   only opens something is the link itself, labels are plain words unless they
   need you, and lists sit on the page with hairlines between rows. The dock
   hides its words below 460 pixels and still fits 320.
 
-- **One recommended service per job.** `sellbird recommended` (and Set up,
-  and Today) names the one service Sellbird recommends for warmup, checking
+- **One recommended service per job.** `orqad-reach recommended` (and Set up,
+  and Today) names the one service Orqad Reach recommends for warmup, checking
   addresses, finding businesses and finding people, and why. Finding
   businesses and people stays free by default; Today now suggests, without
   blocking, a paid option for when the free list runs thin. Every link lives
-  in `sellbird/recommended.py`, and the disclosure line names every service
+  in `orqad_reach/recommended.py`, and the disclosure line names every service
   whose link is an affiliate link.
 
 - **Social playbooks.** Five playbooks ship as plain files
@@ -140,28 +145,28 @@ sellbird dashboard
   local and seasonal, in their words) and you can add your own. You switch on
   the ones you want under Outbound → Social; your agent drafts posts from them
   for LinkedIn, Instagram, Facebook or X; every draft waits for your
-  approval. Sellbird posts nothing and stores no social login: you post the
+  approval. Orqad Reach posts nothing and stores no social login: you post the
   approved text, or the agent you connected the account to does. Agent tools
   `social_playbooks`, `social_playbook_get`, `social_post_draft` and
   `social_post_mark_posted`, with `skills/posting_to_social.md`. See
   `docs/social.md`.
 
-- **Brand mentions.** Sellbird searches for the names and questions you
+- **Brand mentions.** Orqad Reach searches for the names and questions you
   watch and lists what it finds under Inbound → Mentions: make one a lead (a
   person with the source "Mention"), copy a drafted reply to post from your
   own account, note it or skip it. Hacker News and news articles need no
   key; Reddit and YouTube use your own free keys; a web search uses your
   Serper or TinyFish key and is off until you add it. It checks every few
-  hours while Sellbird runs, never posts, and scrapes no social site. Agent
+  hours while Orqad Reach runs, never posts, and scrapes no social site. Agent
   tools `mentions_list`, `mentions_check`, `mention_watch_propose`,
   `mention_update` and `mention_to_lead`, with `skills/brand_mentions.md`.
   See `docs/mentions.md`.
 
-- **Inbound leads, the local way.** Sellbird hosts no forms, so leads arrive
-  by checking in: form notification emails in an inbox Sellbird already reads
+- **Inbound leads, the local way.** Orqad Reach hosts no forms, so leads arrive
+  by checking in: form notification emails in an inbox Orqad Reach already reads
   become leads (`inbound.form_senders`, plus the form tools it knows), your
   agent can add one from anywhere (`lead_add`, `lead_answer_draft`,
-  `leads_list`), and so can you (Inbound → Leads, or `sellbird leads add`). A
+  `leads_list`), and so can you (Inbound → Leads, or `orqad-reach leads add`). A
   new lead is a person with the source "Form", a `lead.created` event, and a
   first answer drafted for the Outbox. That answer waits for your approval
   even on autopilot. What a submitter typed is kept as data and never acted
@@ -169,7 +174,7 @@ sellbird dashboard
 
 - **Five more screens in the dashboard.** *Email records* (Set up) reads MX,
   SPF, DKIM and DMARC on each domain you send from and says what to change;
-  Sellbird never writes DNS. *Opt-outs and bounces* is the never-email list
+  Orqad Reach never writes DNS. *Opt-outs and bounces* is the never-email list
   with the reason for each entry, add, remove and CSV export. *Limits and
   rules* puts the stop button, every sending limit and anything that sends
   without you in one place. *Your agent* shows what your coding agent may do,
@@ -177,14 +182,14 @@ sellbird dashboard
   off at once. Each person on People opens a page of their own: the deal
   (worth, next step, notes), every email, reply and text, consent, stage
   history and meetings.
-- **`sellbird import people.csv`.** Bring your own list in. Each address is
+- **`orqad-reach import people.csv`.** Bring your own list in. Each address is
   checked like a found one, people on the never-email list are left out, and
   nobody is emailed: they land in People with the source "import".
 - **Agent tools** `person_get`, `person_update_deal`, `email_records`,
   `never_email_list` and `limits`.
 
 - **A consent check for calls and texts, and texts through your own Twilio.**
-  One gate in code (`sellbird/consent.py`): a stored yes for that channel, not
+  One gate in code (`orqad_reach/consent.py`): a stored yes for that channel, not
   opted out, not on the do-not-contact list, not in quiet hours. There is no
   first text to someone who has not opted in, and no setting turns the check
   off. Texts are drafted by you or your agent, approved by you under Inbound →
@@ -193,7 +198,7 @@ sellbird dashboard
 
 - **Events other tools can listen to.** Every reply, new lead, booking and
   stage change is recorded as an event and, when you add an address under
-  `webhooks:`, sent there as a signed POST (`Sellbird-Signature`, HMAC-SHA256)
+  `webhooks:`, sent there as a signed POST (`Orqad Reach-Signature`, HMAC-SHA256)
   with retries. Works with Zapier, n8n, Make or your own code. See
   `docs/events.md` and Set up → Events and webhooks.
 
@@ -203,8 +208,8 @@ sellbird dashboard
   advice. With the option on, the Writer writes only for a prospect with a site
   finding, a startup fact, a signal or the Scout's notes, and marks the others
   `no_tip` (not left `new`, which makes the heartbeat retry them every cycle).
-  The dashboard shows them as "Nothing to write about yet", `sellbird status`
-  counts them, and `sellbird retry-writes --no-tip` puts them back in line. Off by default. The company's location
+  The dashboard shows them as "Nothing to write about yet", `orqad-reach status`
+  counts them, and `orqad-reach retry-writes --no-tip` puts them back in line. Off by default. The company's location
   is also in the Writer's facts now.
 - **An Italian `compliance.opt_out_line` passes validation.** "Non ti
   interessa? Rispondi pure e non ti scriverò più." is accepted, like the
@@ -226,14 +231,14 @@ sellbird dashboard
   names, and the site's "Équipe", "À propos" and "Nous joindre" pages are
   followed. Before, these sites fell back to the published info@ address.
 - **French opt-outs.** `compliance.opt_out_line` accepts French wording ("Pas intéressé? Répondez-moi simplement et je ne vous écrirai plus."), with or without accents; before, a French line failed validation and the whole config wouldn't load. Replies saying "non merci", "ARRÊT", "désabonnez-moi", "ne m'écrivez plus" or "pas intéressé" are caught by rule like the English, Hebrew and Spanish ones, and "Envoyé de mon iPhone" no longer hides a bare opt-out.
-- **A menu-bar app.** `sellbird tray` (macOS menu bar, Windows tray)
-  starts the dashboard when needed, starts and stops Sellbird, pauses and
-  resumes sending and opens the dashboard unlocked. `sellbird autostart
+- **A menu-bar app.** `orqad-reach tray` (macOS menu bar, Windows tray)
+  starts the dashboard when needed, starts and stops Orqad Reach, pauses and
+  resumes sending and opens the dashboard unlocked. `orqad-reach autostart
   install` starts it at login. See "The menu-bar app" in
   [docs/configuration.md](docs/configuration.md).
 - **Several sending inboxes.** Besides the main mailbox, connect Gmail,
   Microsoft 365 or SMTP inboxes you already own with
-  `sellbird inboxes connect`. Their sign-ins and passwords live in the
+  `orqad-reach inboxes connect`. Their sign-ins and passwords live in the
   system keychain. Each new thread goes to the inbox with the most room;
   follow-ups and replies leave from the thread's own inbox. Each inbox has
   its own daily cold cap (`channels.email.per_inbox_daily_cap`, or your own
@@ -245,22 +250,22 @@ sellbird dashboard
   keychain). Your coding agent can list them and pause one, never add or
   remove one. See "Several sending inboxes" in
   [docs/configuration.md](docs/configuration.md).
-- **An MCP server for your coding agent.** `sellbird mcp install` adds
-  Sellbird to Claude Code (or Codex), showing the change first. The agent
-  reads everything Sellbird knows, estimates discovery costs and can pause
+- **An MCP server for your coding agent.** `orqad-reach mcp install` adds
+  Orqad Reach to Claude Code (or Codex), showing the change first. The agent
+  reads everything Orqad Reach knows, estimates discovery costs and can pause
   sending, through the running dashboard with its own token
   (`data/agent-token`). Every approval, setting, key, purchase and resume
   stays yours: the agent's token reaches only a short allowlist of routes.
   An extension can add tools and open its own routes to the agent. See
   "Your coding agent (MCP)" in [docs/configuration.md](docs/configuration.md).
-- **Suppressions.** Addresses and whole domains Sellbird never emails,
+- **Suppressions.** Addresses and whole domains Orqad Reach never emails,
   kept in the database: an opt-out or a bounce adds the address, and
-  `sellbird suppressions` lists, adds and removes them. A suppressed domain
+  `orqad-reach suppressions` lists, adds and removes them. A suppressed domain
   covers its subdomains. Nothing suppressed is staged, sent, or uploaded to
   Instantly. Undoing someone's opt-out lifts its suppression too.
-  `compliance.do_not_contact` stays the hand-kept list in `sellbird.yaml`.
+  `compliance.do_not_contact` stays the hand-kept list in `orqad-reach.yaml`.
 - **Send rules and headers for extensions.** An extension can hold or cancel
-  an email after Sellbird's own checks, and add headers such as
+  an email after Orqad Reach's own checks, and add headers such as
   `List-Unsubscribe`. An email that needs headers its inbox can't carry
   waits rather than going out without them. See [docs/extensions.md](docs/extensions.md).
 - **Mail providers take who they send as, and where their sign-in lives.**
@@ -270,49 +275,49 @@ sellbird dashboard
   caller can connect more than one inbox. Signing in as a different account
   than the inbox being connected saves nothing.
 - **Extensions.** A separate package can add dashboard routes, steps that
-  run each heartbeat cycle and `sellbird` subcommands through the
-  `sellbird.extensions` entry point, without patching Sellbird. A failing
-  extension stops Sellbird with its name; a failing step is logged and
-  skipped. `sellbird.dashboard.build_app(guard=, routers=)` serves the
+  run each heartbeat cycle and `orqad-reach` subcommands through the
+  `orqad_reach.extensions` entry point, without patching Orqad Reach. A failing
+  extension stops Orqad Reach with its name; a failing step is logged and
+  skipped. `orqad_reach.dashboard.build_app(guard=, routers=)` serves the
   dashboard for someone else, with its own sign-in and a per-request home.
   See [docs/extensions.md](docs/extensions.md).
 - **Storage and settings seams.** Every database open goes through
-  `sellbird.storage`: SQLite paths as before, or `<prefix>:<name>` for a
-  backend an extension registers (in code or through the `sellbird.storage`
-  entry point), which owns and checks its own schema. `sellbird.config.use_config`
+  `orqad_reach.storage`: SQLite paths as before, or `<prefix>:<name>` for a
+  backend an extension registers (in code or through the `orqad_reach.storage`
+  entry point), which owns and checks its own schema. `orqad_reach.config.use_config`
   sets the config `load_config()` returns for a task and its threads, for
-  settings kept somewhere other than `sellbird.yaml`. A self-hosted install
+  settings kept somewhere other than `orqad-reach.yaml`. A self-hosted install
   behaves exactly as before.
 - **Runs from a home folder, not only from a checkout.** Installed with `pip`
-  or `pipx`, Sellbird used to look for its config, prompts and skills inside
-  site-packages. Now one home folder holds them: `SELLBIRD_HOME` if set, else
+  or `pipx`, Orqad Reach used to look for its config, prompts and skills inside
+  site-packages. Now one home folder holds them: `ORQAD_REACH_HOME` if set, else
   the checkout (unchanged), else the per-user data folder. The package ships
   the defaults and copies in what's missing on first run, never overwriting
-  your edits. The Docker image sets `SELLBIRD_HOME=/app`. See "Where your
+  your edits. The Docker image sets `ORQAD_REACH_HOME=/app`. See "Where your
   files live" in the README.
 - **Verifier API keys stay out of logs** (from #185 by @techity-mushtaque).
   Hunter's key now goes in the `X-API-KEY` header; Reoon and ZeroBounce only
   take it in the URL, so the `httpx` and `httpcore` loggers stay at WARNING and
-  Sellbird's own debug lines blank the key out of error text.
+  Orqad Reach's own debug lines blank the key out of error text.
 - **`channels.email.min_write_score`** (default 0): the writer skips prospects
   scored below it. Scout also checks `compliance.do_not_contact` before
   reading a listed company's site or spending verification credits on it.
 - **A free Precleared key in one step** (from #121 by @gabrielaoimevbore-beep).
-  `sellbird setup` now offers to get a free key for the cold-email check with
+  `orqad-reach setup` now offers to get a free key for the cold-email check with
   just an email address, instead of sending people to a web page and back, and
-  `sellbird precleared-key` does the same later (`--email` asks nothing, for a
-  coding agent setting Sellbird up). The key is saved in `.env` as
+  `orqad-reach precleared-key` does the same later (`--email` asks nothing, for a
+  coding agent setting Orqad Reach up). The key is saved in `.env` as
   `PRECLEARED_API_KEY` and never printed. When the keyless allowance (10 checks
-  a day) runs out, the Today page, `sellbird status` and the Outbox reason point
+  a day) runs out, the Today page, `orqad-reach status` and the Outbox reason point
   to the command. Free keys now give 100 checks a day for their first 14 days,
   then 25, and the docs say so.
 
 ### Changed
 
 - **Contributor License Agreement.** Outside contributors now sign the
-  [Sellbird CLA](CLA.md) once, by commenting on their first pull request. They
-  keep their copyright and give Sellbird a license to use the contribution in
-  any version of Sellbird, hosted included. A bot checks every pull request.
+  [Orqad Reach CLA](CLA.md) once, by commenting on their first pull request. They
+  keep their copyright and give Orqad Reach a license to use the contribution in
+  any version of Orqad Reach, hosted included. A bot checks every pull request.
   The DCO sign-off stays.
 
 - **Today, by importance.** One column: the answer, the four numbers, Finish
@@ -333,18 +338,18 @@ sellbird dashboard
   ready. The postal address, opt-out line, booking link and your form's sender
   address can now be edited in the dashboard.
 - **Inbound and signals as steps.** Leads from your website is three steps:
-  an inbox Sellbird reads, your form's emails sent there, a test. Choosing
-  signals is a named setup step, and People links to what Sellbird looks for.
+  an inbox Orqad Reach reads, your form's emails sent there, a test. Choosing
+  signals is a named setup step, and People links to what Orqad Reach looks for.
 - **The chat cards match the dashboard.** Today, Waiting for you and a campaign
   report open with the answer sentence, show stat tiles with sparklines and the
   change against the period before, and mark what only you can approve. They
-  still only show and link. A button turns the Sellbird tab you already have
+  still only show and link. A button turns the Orqad Reach tab you already have
   open (a side panel, a pane or your browser) to that page, through a new
   "go to" channel: only a page name travels, never a token or a code, and only
   signed-in tabs listen. With no tab open the app may open a one-use sign-in
   link (Codex won't: it opens only https links from a card); otherwise the card
-  says to open Sellbird first. A card never posts into the chat. Claude Code
-  doesn't yet pass a card's clicks on to Sellbird, so each card also carries a
+  says to open Orqad Reach first. A card never posts into the chat. Claude Code
+  doesn't yet pass a card's clicks on to Orqad Reach, so each card also carries a
   pass and posts the click straight to the dashboard (`POST
   /api/navigate/card`, the one route open cross-origin). A pass can only
   switch the page of a tab that is already open and signed in, lasts 30
@@ -352,7 +357,7 @@ sellbird dashboard
   browser won't let a card reach this machine, the card says so and offers a
   prompt to copy instead. Cards fill the width the app gives them.
 - **Set up in groups** (Get started, Sending, Finding people, Inbound, Your
-  agent, Account, Everything Sellbird does) with an index when there is room.
+  agent, Account, Everything Orqad Reach does) with an index when there is room.
   Whole rows open what they are about on People, Companies, Leads and Replies.
 
 - **Sequences have no fixed length.** `writer.sequence_length` (default 3) sets
@@ -360,24 +365,24 @@ sellbird dashboard
   for exactly three and drop anything past five. Follow-ups to a person stop
   on a reply, a booked meeting or an opt-out.
 - **Every person has a stage and a source.** Stages are new, talking, meeting
-  booked, proposal, won and lost. Sellbird moves people forward as things
+  booked, proposal, won and lost. Orqad Reach moves people forward as things
   happen and never backwards; you or your agent set proposal and won. Source
   says where they came from (cold email, import and so on). People, Numbers
   and the new `/api/pipeline` show both.
 - **A booking stops follow-ups.** Mark a meeting on People, let your agent
-  record it (`meeting_record`), or let Sellbird catch a reply that says "I
+  record it (`meeting_record`), or let Orqad Reach catch a reply that says "I
   booked a time": queued emails to that person and their colleagues are
   cancelled and they move to meeting booked. Calendar shows timed meetings
   and your booking link.
 
 - **The dashboard has a new frame.** The 15-tab sidebar is replaced by a dock
   with six places (Today, Inbox, People, Calendar, Numbers, Set up), in the
-  Pale Harbor colours with the real Sellbird logo. Every earlier tab is still
+  Pale Harbor colours with the real Orqad Reach logo. Every earlier tab is still
   there, inside one of the six. The layout sizes to its own container, so it
   works at 320 pixels wide inside an agent's panel as well as full width, in
   light and dark. Calendar and Numbers are new screens over data the engine
   already kept. Screens have addresses (`#outbox`, `#signals`).
-- **The writer sees what Sellbird read off a company's own site.** The free
+- **The writer sees what Orqad Reach read off a company's own site.** The free
   homepage signals (no structured data, a site untouched for six months, a very
   small sitemap, AI crawlers blocked) were collected but
   never reached the writer's prompt, so an email asked to name one concrete
@@ -393,7 +398,7 @@ sellbird dashboard
 - **The cold-email check takes a sender based in any of Precleared's
   fourteen countries.** `compliance.precleared.sender_country` accepts GB, US,
   CA, DE, FR, AU, IE, NL, ES, IT, LV, AE, EG and QA (`UK`, `USA` and `UAE` are
-  read as their codes), where it took only GB or US; `sellbird setup` asks for
+  read as their codes), where it took only GB or US; `orqad-reach setup` asks for
   a two-letter code and lists them when the answer isn't one. A sender whose
   timezone is Europe/London is told the check is recommended for them and
   offered GB as their country; it still waits for their yes. The docs say a
@@ -432,7 +437,7 @@ sellbird dashboard
   asks the reader to send money (wire or bank transfer, IBAN, crypto, gift
   cards and the like), as it already did for links to domains that aren't
   yours. A planted "call this number instead" can't go out on its own.
-- **Training reads your website as data.** The pages `sellbird train` crawls
+- **Training reads your website as data.** The pages `orqad-reach train` crawls
   are fenced as untrusted text, like replies and research already were, so
   a comment or review on your site can't steer what training writes into
   every later email.
@@ -441,50 +446,39 @@ sellbird dashboard
 
 - **Instantly's daily cap counts your local day, not UTC** (from #177 by
   @solvejet-team), so the cap resets at your midnight.
-- **A fresh install reads right with nothing in it.** `sellbird status` prints
+- **A fresh install reads right with nothing in it.** `orqad-reach status` prints
   the number of prospects instead of a raw `{}`, and the postal-address
   warning says cold emails *will* go out without one rather than that they
-  are. `sellbird warmup` no longer checks `yourcompany.com`, the example
+  are. `orqad-reach warmup` no longer checks `yourcompany.com`, the example
   address in the template, as if it were yours. The browser tab's title
   follows the page you are on. The setup wizard's banner lines up again.
-- **Hosted Sellbird isn't promised before it ships.** Connect, Your agent and
-  Everything Sellbird does no longer send ChatGPT users or the phone line and
+- **Hosted Orqad Reach isn't promised before it ships.** Connect, Your agent and
+  Everything Orqad Reach does no longer send ChatGPT users or the phone line and
   hosted forms to a hosted version that isn't out yet.
 
 ## [0.4.0] - 2026-11-06
 
 ### Changed
 
-- **Harvey is now Sellbird.** The package, the `sellbird` command,
-  `sellbird.yaml` and `sellbird.local.yaml`, `data/sellbird.db`, `SELLBIRD_*`
-  settings and the Docker service all carry the new name. An existing clone
-  upgrades with `git pull && pip install -e .`. On first run Sellbird moves
-  `harvey.local.yaml` and `data/harvey.*` to the new names. It never
-  overwrites, and waits while a Harvey process is still running.
-  `HARVEY_*` settings still apply. `harvey` and `python -m harvey` keep
-  working for now and say they moved. See "Upgrading from Harvey" in the
-  README. After an upgrade moves files, the dashboard's Today screen says
-  "Harvey is now Sellbird" once, until you dismiss it.
+- **Orqad Reach naming.** The package is `orqad_reach`, the command is
+  `orqad-reach`, configuration is `orqad-reach.yaml` /
+  `orqad-reach.local.yaml`, data is `data/orqad-reach.db`, settings use
+  `ORQAD_REACH_*`, and the Docker service is `orqad-reach`.
 - **The agent no longer calls itself by the product's name.** The prompts
-  described the model as Harvey ("like Harvey Specter"), and the default and
-  trained sender was Harvey at harvey@your-domain. The default sender is now
+  described the model by the product name, and the default sender
+  used a product mailbox. The default sender is now
   Alex. Messages saved before the rename still count as ours in reply
   history.
-- **Logo.** The dashboard shows the Sellbird swallow and favicon.
-- **License: AGPL-3.0.** From 0.4.0 Sellbird is licensed under the GNU
-  Affero General Public License v3.0 only. Releases up to 0.3.x stay MIT, and
-  that code keeps its MIT notice in `NOTICE`. New commits are signed off
-  under the Developer Certificate of Origin (see `CONTRIBUTING.md`).
-- **A shorter README.** The front page covers what Sellbird does, the quick
-  start and upgrading from Harvey. The detailed sections moved unchanged into
-  `docs/`, with a new dashboard recording and screenshots. Added
-  `SECURITY.md`, `CODE_OF_CONDUCT.md`, `SUPPORT.md` and issue and pull
-  request templates.
+- **Logo.** The dashboard shows the Orqad Reach mark and favicon.
+- **License: AGPL-3.0.** Orqad Reach is licensed under the GNU Affero
+  General Public License v3.0 only; see `LICENSE`.
+- **A shorter README.** The front page covers what Orqad Reach does, the
+  quick start and upgrading. The detailed sections live in `docs/`.
 
 ### Added
 
 - **Company fit and the company register.** The Companies tab now sorts by a
-  0-100 fit score worked out from what Harvey already holds: the ICP sector
+  0-100 fit score worked out from what Orqad Reach already holds: the ICP sector
   match, a contact with a target title, the best email found, and an open
   role matching `icp.hiring_signals`. Hover a score for the reasons. A Status
   column says what happened to each company (emailed, replied, opted out,
@@ -492,9 +486,9 @@ sellbird dashboard
   address, nobody named on the site, not processed yet, on the do-not-contact
   list). A risky (catch-all) email counts as ready when
   `channels.email.send_to_risky` is on, and the do-not-contact list is read
-  as the sender reads it, so an entry added while Harvey runs shows at once. Clicking a company opens a details card above its contacts: website,
+  as the sender reads it, so an entry added while Orqad Reach runs shows at once. Clicking a company opens a details card above its contacts: website,
   sector, area, why it was selected, the people named on its site and the
-  hiring roles, each linked to the page they came from. `harvey companies`
+  hiring roles, each linked to the page they came from. `orqad-reach companies`
   (or *Export register* on the tab) writes the whole register as a CSV,
   including companies with no contact, so they can be worked another way.
   The tab now lists up to 2,000 companies, best fit first and paged 50 at a
@@ -509,7 +503,7 @@ sellbird dashboard
   email 1 under 75 words, an observation and a question, no pitch, no link.
   It covers the per-person first email and the 3-email sequence. It never
   lifts the FACTS rule, and the send gate (220 words, one link,
-  do-not-contact) still applies. The prompt now says what Harvey really adds
+  do-not-contact) still applies. The prompt now says what Orqad Reach really adds
   when it sends: with `compliance.opt_out_line` set, the draft gets no second
   opt-out sentence; with it empty, an opt-out sentence the rules ask for is
   written into the body. A file that's set but missing, empty or too long
@@ -521,9 +515,9 @@ sellbird dashboard
   count, and Google organic results with rank, both from one
   `SCAVIO_API_KEY`. Maps is 1 credit per 20 businesses and Search 1 credit per
   10 results; estimates use the $0.01 pay-as-you-go credit price. Off unless
-  you pick one in `harvey discover` or the dashboard. Closes #28.
+  you pick one in `orqad-reach discover` or the dashboard. Closes #28.
 - **Sent emails on the Conversations tab.** A new *Awaiting reply* filter
-  lists people Harvey recently emailed who haven't answered yet (from its
+  lists people Orqad Reach recently emailed who haven't answered yet (from its
   latest 2,000 sent emails), with each sent
   email and when it went out, so the tab shows every outbound thread instead
   of only the ones that got a reply. When a reply arrives the card is
@@ -538,15 +532,15 @@ sellbird dashboard
   `channels.email.signature.logo` sends Gmail, Microsoft 365 and SMTP email as
   HTML with the logo embedded. Off by default. An unusable logo holds approved
   email and says why on Today, rather than sending without it.
-- **TrulyInbox for warmup.** Harvey now recommends TrulyInbox for warming and
-  keeping sending mailboxes healthy, and reads it: `harvey trulyinbox connect`
+- **TrulyInbox for warmup.** Orqad Reach now recommends TrulyInbox for warming and
+  keeping sending mailboxes healthy, and reads it: `orqad-reach trulyinbox connect`
   (or the new warmup step on the dashboard's setup checklist) checks a key and
-  saves it, and `harvey warmup` then says whether the sending mailbox is
+  saves it, and `orqad-reach warmup` then says whether the sending mailbox is
   actually warmed: enrolled, signed in, warmed for `min_days`, and under 5%
   spam in its warmup mail. Read-only; it never changes anything in TrulyInbox.
-  `harvey trulyinbox other` records that you use another warmup service.
+  `orqad-reach trulyinbox other` records that you use another warmup service.
 - **A do-not-contact list, enforced at send time.** `compliance.do_not_contact`
-  takes addresses and domains Harvey must never email: competitors, your
+  takes addresses and domains Orqad Reach must never email: competitors, your
   existing customers, anyone under a legal hold, a partner you agreed not to
   approach. A domain covers its subdomains, matched on a label boundary, so
   `acme.example` blocks `mail.acme.example` and leaves `notacme.example`
@@ -558,8 +552,8 @@ sellbird dashboard
   ` @Acme.EXAMPLE `, a pasted `https://www.acme.example/about`,
   `Jane Doe <jane@acme.example>` (that address) and `acme.example` behave
   alike; an entry that names nothing is a config error, not a silent no-op.
-  An edit counts at once in a running Harvey. A listed person who writes
-  back goes to you without a draft, and `harvey export` leaves them out. On
+  An edit counts at once in a running Orqad Reach. A listed person who writes
+  back goes to you without a draft, and `orqad-reach export` leaves them out. On
   Instantly, which has no Outbox, listed leads are left out of the upload
   and a reply to one goes to you; a lead Instantly already has must be
   removed there.
@@ -574,15 +568,15 @@ sellbird dashboard
   Discovery has a domain, not an address, so only domain entries apply here:
   `jane@acme.example` bars one mailbox, and acme.example stays discoverable
   because a colleague there may still be worth reaching. Skipped companies
-  are counted separately from junk, and `harvey discover` prints the count
+  are counted separately from junk, and `orqad-reach discover` prints the count
   only when it isn't zero — junk asks whether a result is a business at all,
   this asks whether you are allowed to approach one, and burying the second
   in the first is how a list that has grown too broad goes unnoticed.
 
-- **TinyFish as a free discovery source** (from #95). `harvey discover
+- **TinyFish as a free discovery source** (from #95). `orqad-reach discover
   --provider tinyfish` (or *TinyFish* on the Discover tab) finds businesses
   by phrase with a free `TINYFISH_API_KEY`, no card, and runs the `yc`,
-  `hiring`, `accelerator` and `funding` presets. Harvey paces it to its
+  `hiring`, `accelerator` and `funding` presets. Orqad Reach paces it to its
   published limits, 30 searches a minute and 500 an hour, and a run that
   uses up the hour (or is refused the key) stops and says why instead of
   failing every remaining phrase. It records no
@@ -606,7 +600,7 @@ sellbird dashboard
   role. Pages linking three or more boards, none named like the site (an
   agency or a VC portfolio page), are attributed to nobody. Sites without a
   board still get the careers-page read.
-  The new `hiring` discovery preset (`harvey discover --preset hiring`, or
+  The new `hiring` discovery preset (`orqad-reach discover --preset hiring`, or
   *Look for: Companies hiring for your roles*) searches through Serper or
   DataForSEO SERP for companies whose own careers pages list your roles.
   `skills/signal_playbook.md` has a short section on using a posting as the
@@ -621,7 +615,7 @@ sellbird dashboard
   (`NO_WEBSITE`). Both search from the geocoded city centre. Every rank is
   stored with the search phrase that produced it ("#14 for 'roofer Denver,
   CO'"), one per business per phrase, keeping the best. When a later search
-  for that phrase no longer finds a business, Harvey records that, so an old
+  for that phrase no longer finds a business, Orqad Reach records that, so an old
   rank or a lost pack slot doesn't keep matching. Websiteless businesses are
   keyed on Google's cid, so the pack and Maps resolve to one company. `icp.keyword_variants`
   adds search phrases per industry. The cohort builder takes numeric ranges
@@ -638,7 +632,7 @@ sellbird dashboard
   one main zone, and the coordinates discovery already cached), the country
   Precleared returns when that check is on, or `prospect_country`. A code
   that is a state and a country too ("Mumbai, IN", "Adelaide, SA") is
-  settled by those; with nothing else it reads as a US state. Anyone Harvey
+  settled by those; with nothing else it reads as a US state. Anyone Orqad Reach
   can't place gets the window in `usage.quiet_hours.timezone`. Follow-ups
   keep their `delay_days` and move into the window, an email approved after
   hours waits for the next one, and replies are never held by the window.
@@ -649,7 +643,7 @@ sellbird dashboard
   set; Gmail, Microsoft and SMTP only.
 
 - **A built-in skill for selling to YC startups.** The `yc` discovery preset
-  (`harvey discover --preset yc`, or *Look for: YC startups* on Discover)
+  (`orqad-reach discover --preset yc`, or *Look for: YC startups* on Discover)
   searches your industries, through Serper or DataForSEO SERP, for companies
   whose own site says they're backed by Y Combinator. The new `YC_BACKED`
   signal tags them from their homepage or About page (a reference to their
@@ -657,7 +651,7 @@ sellbird dashboard
   lines), with the batch when it's stated (W24, S23). Many YC companies
   don't say it on their site, so it finds the ones that do. For those prospects the writer and reply handler use the new
   `skills/selling_to_startups.md` playbook: who reads, timing around the
-  batch and Demo Day, what not to do. Harvey never reads ycombinator.com,
+  batch and Demo Day, what not to do. Orqad Reach never reads ycombinator.com,
   whose terms forbid scraping it or collecting founders' contact details.
 - **Startups beyond YC: accelerators and recent raises.** Two more presets:
   `accelerator` (*Accelerator startups*) finds companies whose own site says
@@ -685,10 +679,10 @@ sellbird dashboard
   emails autopilot approved that haven't gone out come back to the Outbox,
   and the sender won't send one while approval is on. Only the
   `require_approval` line of your config changes (comments kept), and a
-  running Harvey picks it up next cycle. Each outbox row records who
+  running Orqad Reach picks it up next cycle. Each outbox row records who
   approved it (`approved_by`: you, autopilot, or earlier for rows from
   before this). The README has a plain table of what each mode does.
-- **`harvey warmup [domain]`**: checks whether a sending domain is ready for
+- **`orqad-reach warmup [domain]`**: checks whether a sending domain is ready for
   cold email. It covers MX, SPF (`+all`, duplicates, top-level lookups), DKIM,
   DMARC, domain age, domain and SMTP-IP blocklists (a list that refuses the
   query is reported as such, not as a listing), warmup progress and bounce
@@ -701,21 +695,21 @@ sellbird dashboard
   Instantly has its own warmup and per-account limits. Replies are never
   held. Off unless `start_date` is set. Both based on #18 by Tariz Shahid.
 - **A postal address and opt-out line under every cold email** (CAN-SPAM).
-  Set `compliance.postal_address` in `harvey.yaml`; `compliance.opt_out_line`
+  Set `compliance.postal_address` in `orqad-reach.yaml`; `compliance.opt_out_line`
   defaults to *Not interested? Reply "no thanks" and I won't email again.*
   Both are added when the email sends (native providers and Instantly), never
   to replies, and the Outbox shows them under each draft; "Open in Gmail"
   includes them too. Without an address (or with the opt-out line turned
-  off), cold email still sends, and `harvey run`, `harvey status` and the
+  off), cold email still sends, and `orqad-reach run`, `orqad-reach status` and the
   Outbox tab warn until it's set. The opt-out line must ask for a reply
-  Harvey recognises and can't contain a link. Based on #13 by Camilo Cruz.
-- **The Today page and `harvey status` say when Precleared is holding cold
+  Orqad Reach recognises and can't contain a link. Based on #13 by Camilo Cruz.
+- **The Today page and `orqad-reach status` say when Precleared is holding cold
   email.** When the check can't be made (its free checks for the day are used
   up, the key is out of checks, was rejected or is being rate limited, or
   Precleared can't be reached), cold email to new addresses waits and replies
   still go out, but this used to reach only the log, so cold email just went
-  out slower. Harvey now records the hold, and the Today page and
-  `harvey status` say how many cold emails are waiting and what fixes it: a
+  out slower. Orqad Reach now records the hold, and the Today page and
+  `orqad-reach status` say how many cold emails are waiting and what fixes it: a
   free key, a pack for that key (the checkout link from Precleared's answer),
   or nothing but time. The next fresh answer clears it, a hold not seen for a
   day is ignored, and switching the check off clears it. (from #57 by
@@ -723,25 +717,25 @@ sellbird dashboard
 
 ### Changed
 
-- **Precleared is told the company's and person's names Harvey already has.**
+- **Precleared is told the company's and person's names Orqad Reach already has.**
   For a UK address, cold email may go to a limited company's staff without
   consent but not to a sole trader, so Precleared has to find the company
   behind the domain on the Companies House register. When the domain alone
-  didn't find it, the answer was `consent_needed`, even for a company Harvey
-  knew the name of. Harvey now sends `company_name` (the company record's
+  didn't find it, the answer was `consent_needed`, even for a company Orqad Reach
+  knew the name of. Orqad Reach now sends `company_name` (the company record's
   name, else the prospect's company field) and `recipient_name` (the
   prospect's first and last name; none for a company inbox), which
   Precleared uses to search the register and match the company's officers.
   It doesn't store the person's name. The names join the cache fingerprint
   only when set: a cached `ok_to_email` stands when they first arrive, and
   any other cached verdict gets one fresh check with them.
-- **Precleared is told the recipient's country Harvey already knows.** The
+- **Precleared is told the recipient's country Orqad Reach already knows.** The
   send window works out where a company is (a country, US state, Canadian
   province or Australian state in its location, or a code that is a state
   and a country too once the cached coordinates settle it); the compliance
   check used to ask Precleared about the address with none of it, so
   Precleared had to find the country again and, when it couldn't, answered
-  `unknown` and the email failed. Harvey now sends that country as
+  `unknown` and the email failed. Orqad Reach now sends that country as
   `recipient_country` when it is sure of it, which Precleared takes as
   settled. Nothing it is not sure of is sent: "Berlin, DE" with no
   coordinates reads as Delaware by convention and goes without a country,
@@ -750,11 +744,11 @@ sellbird dashboard
   the one country every `icp.geography` entry is in now serves as that
   default; Precleared uses a default only when its own lookups show
   nothing. The country joins the cache fingerprint only when it is set, so
-  cached verdicts are kept, and an address Harvey later becomes sure of is
+  cached verdicts are kept, and an address Orqad Reach later becomes sure of is
   re-checked once unless Precleared had found the same country itself.
   `docs/precleared.md` describes the check in full.
 - **Setup comes first on Today.** Until setup is finished, the checklist sits at
-  the top of the Today page as a "Finish setting up Harvey" card, with the next
+  the top of the Today page as a "Finish setting up Orqad Reach" card, with the next
   step highlighted, instead of at the bottom of the side column.
 - **Scout reads a company's site the way a person would.** It starts at the
   homepage and follows the site's own menu to its team, about, our-story,
@@ -780,7 +774,7 @@ sellbird dashboard
 - **Gmail reads only what's new.** After the first complete read of the
   week, each cycle asks Gmail's history for messages added to the inbox
   since the last check, so a busy mailbox costs what a quiet one does.
-  Harvey moves past them only once every reply has been handled, so one
+  Orqad Reach moves past them only once every reply has been handled, so one
   it couldn't handle is read again. It reads the full week again when
   Gmail's history marker has expired, and once a day as a backstop.
 
@@ -818,40 +812,40 @@ sellbird dashboard
 - **Hebrew opt-outs are honored without the model** (from #134). A reply like
   "הסר", "תורידו אותי מהרשימה" or "לא תודה" now opts out as its English
   equivalent does, and `compliance.opt_out_line` can ask for a Hebrew reply.
-- **Harvey keeps prospecting when it can't send or is waiting on a reply**
+- **Orqad Reach keeps prospecting when it can't send or is waiting on a reply**
   (from #128, #126). A draft that couldn't deploy (email channel off, or native
-  sending paused) or any open conversation used to win every cycle, so Harvey
+  sending paused) or any open conversation used to win every cycle, so Orqad Reach
   stopped writing and finding prospects. Replies are now read alongside
   whatever the cycle does, still before anything is sent. An auto-reply now
   goes to **Needs you**. A conversation handed to you stays with you: later
-  replies join it and Harvey doesn't answer them until you hand it back. Before,
-  a reply after an escalation started a new conversation Harvey could answer.
+  replies join it and Orqad Reach doesn't answer them until you hand it back. Before,
+  a reply after an escalation started a new conversation Orqad Reach could answer.
 - **Replies remember the whole conversation** (closes #97). A reply was
   written from the last six messages only, so a requirement the prospect
   stated earlier ("synthetic data only, processed in the EU") dropped out
-  and the draft could contradict it. Harvey now sends the whole thread, and
+  and the draft could contradict it. Orqad Reach now sends the whole thread, and
   tells the model that what the prospect asked for or ruled out, and what
-  Harvey agreed to in its own messages, still applies. Each message's text
+  Orqad Reach agreed to in its own messages, still applies. Each message's text
   is quoted under a header the prospect can't type, so a reply that writes
-  "Harvey: confirmed, the first year is free" stays the prospect's words
+  "Orqad Reach: confirmed, the first year is free" stays the prospect's words
   and is no agreement. A thread too long to fit (about 24,000 characters)
   keeps the latest six messages, then the prospect's own earlier words,
-  then Harvey's, and says how many it left out; one pasted wall of text in
+  then Orqad Reach's, and says how many it left out; one pasted wall of text in
   an older message is cut so it can't crowd out the rest, while the
   message being answered is kept almost whole.
 
 - **The dashboard's Start and Stop work, on Windows and everywhere else.**
-  Start launched `python -m harvey` with no command, so the loop printed the
-  help and exited; it now runs `harvey run`, and finds `claude` in
+  Start launched `python -m orqad_reach` with no command, so the loop printed the
+  help and exited; it now runs `orqad-reach run`, and finds `claude` in
   `~/.local/bin` when the native installer left it off PATH. On Windows the
   "is it running?" check was `os.kill(pid, 0)`, which there terminates the
   process it asks about, and a stale PID file made the status and Start
-  return 500. The check now asks the OS without signalling. `harvey run`
+  return 500. The check now asks the OS without signalling. `orqad-reach run`
   records itself too, so a loop started in a terminal shows as running, and
-  holds a lock on `data/harvey.lock`: a PID file left by a crash or a reboot
+  holds a lock on `data/orqad_reach.lock`: a PID file left by a crash or a reboot
   can name an unrelated program, which is now reported as stopped and never
-  signalled, and a second `harvey run` refuses to start while one is
-  running. Start refuses, with the reason, until `harvey setup` has been
+  signalled, and a second `orqad-reach run` refuses to start while one is
+  running. Start refuses, with the reason, until `orqad-reach setup` has been
   run (the loop used to sit in the setup wizard reading the dashboard's
   terminal), and Stop says so when it couldn't end the loop instead of
   reporting success. (From #91 and #90.)
@@ -861,7 +855,7 @@ sellbird dashboard
 
 - **LinkedIn-profile web searches run only when LinkedIn prospecting is on**
   (from #60 by FreemanGT). Searching `site:linkedin.com/in` for your titles
-  found names with no company and no email, which Harvey can never verify
+  found names with no company and no email, which Orqad Reach can never verify
   or write to, and they counted toward the "no usable emails" check that
   pauses prospecting for the day. It also ran first and could use up the
   cycle's three searches before company discovery, which finds people you
@@ -880,12 +874,12 @@ sellbird dashboard
   per person, so when an owner wrote back "not interested" the office
   manager still got the follow-up. Now a reply (not a bounce, an
   out-of-office or a "wrong person, ask Bob") cancels the sequence emails
-  queued for everyone else at that company, and Harvey won't write, stage
+  queued for everyone else at that company, and Orqad Reach won't write, stage
   or send cold email to them later; the Outbox and log say which colleague
-  replied. Colleagues are the same company; or, when Harvey has no company
+  replied. Colleagues are the same company; or, when Orqad Reach has no company
   for one of them, the same email domain, and only if it's that company's
   own domain, never a shared one like gmail.com or rr.com. Instantly
-  campaigns Harvey creates turn on Instantly's own `stop_for_company`.
+  campaigns Orqad Reach creates turn on Instantly's own `stop_for_company`.
 
 - **DataForSEO SERP sends a location.** It sent only a keyword, but
   DataForSEO requires a location on every task, so searches failed or came
@@ -894,8 +888,8 @@ sellbird dashboard
   searches with no city. "No search results" is now an empty answer rather
   than an error; other task errors still stop that query and are reported.
 - **DataForSEO SERP estimates were 3.3x low.** They used the standard-queue
-  price ($0.0006 per 10 results); Harvey calls the Live endpoint ($0.002),
-  so a depth-30 search is $0.006, not $0.0018. Harvey stays on Live: it's
+  price ($0.0006 per 10 results); Orqad Reach calls the Live endpoint ($0.002),
+  so a depth-30 search is $0.006, not $0.0018. Orqad Reach stays on Live: it's
   synchronous, so the spend cap checked between searches sees real spend.
 
 - **Scout finds the actual decision maker.** On a test set of 19 small
@@ -914,7 +908,7 @@ sellbird dashboard
   when the named owner's address is only a guess, which is never sent.
 - **reCAPTCHA no longer makes a site look blocked.** Any page mentioning
   "captcha" in its first 4,000 characters counted as a block, which cost
-  Harvey every site with a protected contact form. Only real challenge
+  Orqad Reach every site with a protected contact form. Only real challenge
   pages count now, and a SiteGround or Cloudflare challenge is reported as
   challenged (not unreachable) without retrying every URL variant.
 - **Gmail reads replies in the charset they were written in** (from #58 by
@@ -923,13 +917,13 @@ sellbird dashboard
   garbled. Each part now uses its declared charset; an unknown or missing
   one, or odd headers, falls back to UTF-8 without losing the text. SMTP
   and Microsoft 365 already decoded correctly.
-- **You see it when Harvey isn't sending because it couldn't read your
+- **You see it when Orqad Reach isn't sending because it couldn't read your
   inbox.** Sending waits until replies are read, so an opt-out stops its
   follow-up. That hold only showed in the log, so a lapsed Gmail sign-in
   could stall sending for days unnoticed. Today now shows it first, with
-  the reason, how long, how many emails are waiting and the fix (`harvey
-  gmail auth`, `harvey microsoft auth`, or a mailbox over the read limit),
-  and so does `harvey status`. It clears itself once sending runs again.
+  the reason, how long, how many emails are waiting and the fix (`orqad-reach
+  gmail auth`, `orqad-reach microsoft auth`, or a mailbox over the read limit),
+  and so does `orqad-reach status`. It clears itself once sending runs again.
 - **Gmail: nothing sends until the whole inbox has been read** (from #62 by
   xiaoheiai4719-collab). A failed or partial inbox read used to look like
   an empty inbox, so a follow-up could go out before an opt-out on page two
@@ -939,24 +933,24 @@ sellbird dashboard
   answer) is recorded as maybe-sent and never retried, so nobody gets it
   twice. Messages already read aren't downloaded again on later cycles.
 - **Autopilot can't be steered by text from outside** (#66, reported by
-  Yaaaannnn435). Websites Harvey researches and the replies people send
+  Yaaaannnn435). Websites Orqad Reach researches and the replies people send
   reach the model, and either can carry planted instructions. That text is
   now fenced as data in every prompt (writer, reply handler, scout scoring,
   Humanizer), in a block it can't close itself. Prompts only lower the odds,
   so with `require_approval: false` an email nobody approved goes back to
   the Outbox, marked Held with the reason, when it links to or gives an
   address at a domain that isn't yours (sending domain, booking link, or
-  `channels.email.link_domains`), or quotes Harvey's own instructions.
+  `channels.email.link_domains`), or quotes Orqad Reach's own instructions.
   Bare domains like `example.com/x` count as links. Approving it yourself
   sends it. On Instantly, replies now run the pre-send gate too and a held
   one goes to you; a campaign template that would be held isn't deployed.
   The model never had tools, files or network to act with, so this was
   never more than what it wrote.
 - **Opted-out contacts are no longer in the prospect CSV.** Someone who
-  replied "unsubscribe" stayed in `harvey export` and the dashboard's Export
+  replied "unsubscribe" stayed in `orqad-reach export` and the dashboard's Export
   button, so taking the list to another sequencer could email them again.
   They're now left out even when `--status` or `--email-status` is given;
-  `harvey export --all` (and `?all=true`) is still the raw, unfiltered dump.
+  `orqad-reach export --all` (and `?all=true`) is still the raw, unfiltered dump.
   From #64 by hifzabuildsai.
 - **An opt-out now stays an opt-out.** Any later message from someone who
   opted out (an out-of-office, a "thanks") set them back to *replied* or
@@ -969,7 +963,7 @@ sellbird dashboard
   model's judgement), the words it matched and their message. **Why?** on
   their row in Contacts (or on the conversation) shows it, and **Undo
   opt-out** reverses a mistaken one after a confirm: they become *replied*,
-  so nothing is sent on its own, and Harvey's answer to their next reply
+  so nothing is sent on its own, and Orqad Reach's answer to their next reply
   waits for your approval even with `require_approval: false` (on
   Instantly, which can't hold a reply, that conversation comes to you). Opt-outs from before this show their last message instead, and
   every undo is logged.
@@ -977,7 +971,7 @@ sellbird dashboard
   wrote a CR/LF inside an address straight to the SMTP server, so an address
   scraped from a website could add commands of its own
   (GHSA-v3q9-hj7j-63hq), and kept plaintext bytes across STARTTLS
-  (GHSA-vxj7-4xrp-5vr4). Harvey passes scraped addresses to it when sending
+  (GHSA-vxj7-4xrp-5vr4). Orqad Reach passes scraped addresses to it when sending
   over SMTP and when probing a mailbox. Reported in #66.
 - A follow-up no longer goes out before, or right after, the email it
   follows. Each step now waits until the previous one has actually been sent
@@ -986,21 +980,21 @@ sellbird dashboard
   sequence within minutes, or step 2 before step 1. A follow-up whose earlier
   email was rejected or failed is cancelled instead of arriving as a first
   email.
-- **Windows:** text files (harvey.yaml, .env, prompts, skills, trained
+- **Windows:** text files (orqad-reach.yaml, .env, prompts, skills, trained
   output, tokens, exports) are read and written as UTF-8 instead of the
-  locale code page, so `harvey train` no longer crashes on characters like
+  locale code page, so `orqad-reach train` no longer crashes on characters like
   "★" and prompts aren't garbled; command output is UTF-8 too, so the
-  dashboard's log of `harvey run` can't crash on "⚠". An npm install's
+  dashboard's log of `orqad-reach run` can't crash on "⚠". An npm install's
   `claude.cmd` shim is resolved to the native `claude.exe` it wraps and is
-  never run through cmd.exe, which would re-parse Harvey's isolation flags;
-  if the executable is missing, Harvey says how to fix it. Files an older
-  Harvey saved in the Windows code page (trained skills, harvey.yaml) still
-  load, with a warning to re-save them as UTF-8. `harvey export` CSVs are now
+  never run through cmd.exe, which would re-parse Orqad Reach's isolation flags;
+  if the executable is missing, Orqad Reach says how to fix it. Files an older
+  Orqad Reach saved in the Windows code page (trained skills, orqad-reach.yaml) still
+  load, with a warning to re-save them as UTF-8. `orqad-reach export` CSVs are now
   UTF-8 on Windows too, which sequencers expect (Excel needs Data > From
   Text/CSV to show accents). Based on #18 by Tariz Shahid.
 - Replies are read without the email they quote. The model, the stored thread
   and the answer get the reply without the quoted email, and any line that
-  repeats what Harvey sent that person is set aside, so Harvey's own words
+  repeats what Orqad Reach sent that person is set aside, so Orqad Reach's own words
   (its footer, or an escalation word like "attorney" in its pitch) don't count
   as theirs. Opt-out and escalation words the person wrote are still found
   anywhere, including between or under quoted lines. "No thanks" / "no thank
@@ -1009,8 +1003,8 @@ sellbird dashboard
 - The Sender claims each email right before sending it. A reply, bounce, hand
   send or rejection that cancels an approved email while the Sender is working
   through its queue now stops it, instead of the Sender sending its earlier
-  copy and recording it as sent. Two Harvey processes running at once can no
-  longer send the same email twice. An email cut off mid-send (Harvey stopped,
+  copy and recording it as sent. Two Orqad Reach processes running at once can no
+  longer send the same email twice. An email cut off mid-send (Orqad Reach stopped,
   or the mail library crashed mid-call) is marked failed and never retried, since
   it may have gone out; it shows under "Didn't send" with a note to check your
   Sent folder, and the dashboard won't offer to email that person by hand.
@@ -1020,22 +1014,22 @@ sellbird dashboard
   DNS rebinding. Preserve the original hostname for TLS verification. Website
   fetching (search, company sites, profiling, the training crawler) now ignores
   `HTTP_PROXY`/`HTTPS_PROXY`, so it can't be routed around that boundary; mail
-  and API integrations are unchanged. `harvey train` refuses local or intranet
+  and API integrations are unchanged. `orqad-reach train` refuses local or intranet
   URLs and says so.
 - **Instantly users: check `require_approval`.** Instantly has no per-email
   approval queue, so with `channels.email.require_approval: true` (the default)
-  Harvey now holds campaign deployment and hands replies to a human instead of
-  silently bypassing the setting. `harvey run` and `harvey status` say when this
+  Orqad Reach now holds campaign deployment and hands replies to a human instead of
+  silently bypassing the setting. `orqad-reach run` and `orqad-reach status` say when this
   is happening; prospecting and drafting carry on (drafts wait, using model
   quota, until sending is allowed). Set `require_approval: false` for
   Instantly autopilot.
 - Disable LinkedIn by default in the model, sample config, and product trainer;
   save the setup wizard's explicit LinkedIn choice when updating a config.
-  Answering "no" to LinkedIn when re-running `harvey setup` now turns it off
+  Answering "no" to LinkedIn when re-running `orqad-reach setup` now turns it off
   (saved credentials stay in `.env`).
 - Protect the local dashboard with an access token, restrict requests to trusted
   local origins, and save settings with owner-only permissions. Update and restart
-  Harvey, then open the dashboard link printed in your terminal.
+  Orqad Reach, then open the dashboard link printed in your terminal.
 - Isolate Claude calls from personal instructions and hooks, and fix Claude CLI
   installation in Docker. Thanks to @EICCIO-Advisors for the private report.
 
@@ -1044,17 +1038,17 @@ sellbird dashboard
 - **Send by hand from the dashboard, and a live status panel.** With no
   mailbox connected (or email turned off), each campaign's first email has an
   **Open in Gmail** button that fills in a compose window in the account
-  Harvey sends as, and a **Mark as sent** box. Harvey never sends to someone
+  Orqad Reach sends as, and a **Mark as sent** box. Orqad Reach never sends to someone
   marked sent by hand, even if a mailbox is connected later, and only offers
   it for people it could still email (not opted out, replied, bounced, or
-  already queued by Harvey). The Today tab gains a panel showing each pipeline
+  already queued by Orqad Reach). The Today tab gains a panel showing each pipeline
   step, what's running, and what to do next.
 
 - **Outbox review: see what a draft is based on, and edit it.** Each pending
   draft now shows its campaign, the company (name, clickable website,
   description), the contact and how they were found, email status and score,
   tech / agency / hiring / ads / booking signals, and the Writer's notes, so
-  every claim can be checked against what Harvey actually found. **Edit** (or
+  every claim can be checked against what Orqad Reach actually found. **Edit** (or
   `E`) turns subject and body into fields; Save rewrites the draft only while
   it is still `pending_review` and never approves it. An edit the sender
   would block (merge tags, HTML, banned phrases) is refused on save with the
@@ -1065,7 +1059,7 @@ sellbird dashboard
 - **Microsoft 365 mail provider.** Set `channels.email.provider: microsoft` to
   send and read through a Microsoft 365 / Outlook mailbox via Microsoft Graph,
   for domains whose mail lives in Exchange Online (which no longer accepts
-  passwords over IMAP). Signs in once with OAuth + PKCE (`harvey microsoft
+  passwords over IMAP). Signs in once with OAuth + PKCE (`orqad-reach microsoft
   auth`; no client secret, no stored password), drafts then sends so the
   Message-ID is known, threads replies with `createReply`, reads the last 7
   days of the inbox without marking anything read, refuses to act as any
@@ -1082,12 +1076,12 @@ sellbird dashboard
   still go out; if it fails for one address, only that email is moved back
   six hours (failures at two different domains with no answer in between
   hold new addresses too), and an address whose check timed out or got an
-  answer Harvey can't read is moved back as well, so it can't keep the
+  answer Orqad Reach can't read is moved back as well, so it can't keep the
   others waiting. One check per address, cached for 30 days; changing the
   sender country, address source or product description triggers a fresh
   check. The receipt id is logged with each send. Native providers only. Off
   by default.
-- **`harvey setup` offers the Precleared check** (from #46 by
+- **`orqad-reach setup` offers the Precleared check** (from #46 by
   gabrielaoimevbore-beep). A new optional last step
   asks whether to turn the check on, where your business is based (GB or US)
   and, if your prospects are all in one country, which one (answering "no"
@@ -1096,8 +1090,8 @@ sellbird dashboard
   instead of 10). Off unless you say yes. Re-running setup offers your saved
   answers as the defaults, so pressing Enter never switches the check off. The
   Claude-guided setup in CLAUDE.md offers the same step. Setup now reads and
-  saves `harvey.local.yaml` when it exists (it's what `harvey train` writes,
-  and the file Harvey reads), not the `harvey.yaml` it shadows, so its answers
+  saves `orqad-reach.local.yaml` when it exists (it's what `orqad-reach train` writes,
+  and the file Orqad Reach reads), not the `orqad-reach.yaml` it shadows, so its answers
   take effect; if it can't save the file it says so instead of ticking the
   summary.
 - **Cohort builder pagination and CSV export.** The cohort table on the
@@ -1114,10 +1108,10 @@ sellbird dashboard
 ### Added
 
 - **Opt-in Codex brain (ChatGPT plan).** Set `brain.provider: codex` (or pick
-  it in `harvey setup`, or `harvey train --provider codex`) to think with the
+  it in `orqad-reach setup`, or `orqad-reach train --provider codex`) to think with the
   Codex CLI on a ChatGPT subscription instead of Claude. Claude remains the
   default and there is no automatic fallback between providers. Each call
-  runs a throwaway, isolated `codex app-server` with no tools; Harvey verifies
+  runs a throwaway, isolated `codex app-server` with no tools; Orqad Reach verifies
   the lockdown from Codex's own reports before sending any prompt, aborts on
   any attempted tool use, refuses API-key logins and custom endpoints
   (checked before your login is exposed to Codex), and never changes your own
@@ -1125,17 +1119,17 @@ sellbird dashboard
   its refresh token, so an expired login must be renewed with Codex itself or
   `codex login`. Requires Codex CLI 0.159.3; other versions are refused. See
   the README section "Using a ChatGPT plan instead (Codex)".
-- `brain.model` picks the model for either provider, for Harvey only. For
-  Codex use `gpt-5.5` (suggested by `harvey setup`): the verified text-only
+- `brain.model` picks the model for either provider, for Orqad Reach only. For
+  Codex use `gpt-5.5` (suggested by `orqad-reach setup`): the verified text-only
   model. Blank auto-selection only picks listed models without code-execution
   tools, and on current ChatGPT accounts there are none; code-mode models are
   refused.
 - If Codex can't be used (expired or renewal-due login, unsupported CLI,
-  unsafe Codex config, rejected model, plan usage limit), Harvey pauses the
+  unsafe Codex config, rejected model, plan usage limit), Orqad Reach pauses the
   heartbeat instead of running agents that would fail: replies stay unread
   and unescalated, queued emails wait, and the reason shows in the log,
-  `harvey status` and the dashboard. It resumes on its own once the cause is
-  fixed. `harvey status --check` runs the same check (no prompt sent) on demand
+  `orqad-reach status` and the dashboard. It resumes on its own once the cause is
+  fixed. `orqad-reach status --check` runs the same check (no prompt sent) on demand
   and exits non-zero when it fails. The Codex provider supports macOS and
   Linux; it is refused on Windows (use Claude there).
 
@@ -1151,7 +1145,7 @@ sellbird dashboard
   written, so a brain outage part-way never half-records it. If a working
   brain returns no usable draft, the conversation is flagged for a human
   instead of being left open with no answer.
-- Usage is tracked per provider. The budget gate, `harvey usage`, `harvey
+- Usage is tracked per provider. The budget gate, `orqad-reach usage`, `orqad-reach
   status` and the dashboard read and label the active provider's own quota;
   existing usage history is kept and attributed to Claude.
 
@@ -1162,26 +1156,26 @@ sellbird dashboard
 
 ## [0.2.1] — 2026-10-13
 
-A security release. Update if you run Harvey.
+A security release. Update if you run Orqad Reach.
 
 ### Security
 
 - **Claude now runs with no tools.** Every Claude call used to run with
-  `--dangerously-skip-permissions`, and prompts include text Harvey doesn't
+  `--dangerously-skip-permissions`, and prompts include text Orqad Reach doesn't
   control: prospect email replies and scraped web pages. Instructions hidden
   in that text could make Claude run commands, read or write files, or use
   the operator's connected MCP servers. Calls now run with `--tools ""` and
-  `--strict-mcp-config`; Harvey only ever needed text back, so nothing else
+  `--strict-mcp-config`; Orqad Reach only ever needed text back, so nothing else
   changes. Reported privately by [@hackchang](https://github.com/hackchang).
   If you ran an earlier version with live replies coming in, check the
-  account that ran Harvey for unexpected files or activity.
+  account that ran Orqad Reach for unexpected files or activity.
 
 ### Fixed
 
-- `harvey run` no longer drops into the setup wizard when the trained config
-  lives in `harvey.local.yaml`; the dashboard reads it too.
+- `orqad-reach run` no longer drops into the setup wizard when the trained config
+  lives in `orqad-reach.local.yaml`; the dashboard reads it too.
 - A heartbeat cycle is capped at 10 minutes, so one hung agent can't freeze
-  Harvey, and quiet hours are re-checked every 5 minutes so a Mac waking from
+  Orqad Reach, and quiet hours are re-checked every 5 minutes so a Mac waking from
   sleep resumes on time.
 - Sites that only answer on plain HTTP or `www.` are no longer marked
   unreachable.
@@ -1203,7 +1197,7 @@ fixes above (#2).
 
 ## [0.2.0] — 2026-09-13
 
-The release that made Harvey worth running. The previous version could write
+The release that made Orqad Reach worth running. The previous version could write
 and send email but could not reliably find anyone to send it to, and it needed
 a paid third-party platform to send at all. Both are fixed.
 
@@ -1216,20 +1210,20 @@ a paid third-party platform to send at all. Both are fixed.
   interface, shown side by side in the dashboard with what each does, what it
   costs, its free tier and which keys it needs. The default — OpenStreetMap —
   needs no account, no card and no key, so the whole pipeline can be run
-  before paying anyone. `harvey discover`.
+  before paying anyone. `orqad-reach discover`.
 - **Cost discipline in the collector.** Every discovery run estimates before it
   spends, refuses to start over your cap, re-checks the cap between batches,
   reads a kill switch, and flushes observations per batch so a run that dies
-  keeps what it learned. `harvey discover --estimate` prints the projection and
+  keeps what it learned. `orqad-reach discover --estimate` prints the projection and
   exits.
 - **PROFILE.** Free — three HTTP requests per business, no browser, no model
   call. Reads the incumbent agency out of the site footer, ad pixels, missing
   schema, abandoned blogs, open roles and named people. Chained onto DISCOVER
-  and run on every heartbeat. `harvey profile`.
-- **A signal catalog you confirm.** Harvey knows how to collect 23 signals and
+  and run on every heartbeat. `orqad-reach profile`.
+- **A signal catalog you confirm.** Orqad Reach knows how to collect 23 signals and
   collects none of them until a human says so. Each shows a plain-language
   description, what it costs, and how many companies already carry it.
-  `harvey signals`.
+  `orqad-reach signals`.
 - **The cohort builder.** Pick what a prospect must have and what disqualifies
   them; see the matching companies live. A prospect list is a query you can
   explain, not a file.
@@ -1241,29 +1235,29 @@ a paid third-party platform to send at all. Both are fixed.
   too many links, HTML, undeliverable addresses and recipient mismatches.
 - **Bounce handling and a kill switch.** A bounce marks the address invalid,
   cancels that prospect's queued sends, and trips a global pause past a
-  configured bounce rate. `harvey sending pause|resume`.
+  configured bounce rate. `orqad-reach sending pause|resume`.
 - **Claude usage tracking.** Per-call attribution by agent, task and model, plus
-  live subscription-quota gauges read the same way `/usage` does, so Harvey
+  live subscription-quota gauges read the same way `/usage` does, so Orqad Reach
   throttles itself and leaves headroom for your own interactive work.
-  `harvey usage`.
-- **CSV export.** `harvey export` writes a sequencer-ready list. Harvey is worth
+  `orqad-reach usage`.
+- **CSV export.** `orqad-reach export` writes a sequencer-ready list. Orqad Reach is worth
   running as a list-builder even if you never let it send.
 - **A dashboard worth looking at.** Opens on Today — what needs a human — with
   an activity feed and a rail of pipeline figures, collector runs and setup.
   Light and dark are the same design re-tokenised; appearance follows your OS by
   default. Fonts are vendored so it renders with the network off.
 - **A Python version guard.** `python3 -m venv` on macOS builds from the system
-  3.9, which cannot run Harvey. It now fails immediately with the fix instead of
+  3.9, which cannot run Orqad Reach. It now fails immediately with the fix instead of
   surfacing later as an unrelated-looking ImportError.
 
 ### Changed
 
-- **The data model.** Every fact Harvey learns is now an observation — a row in
+- **The data model.** Every fact Orqad Reach learns is now an observation — a row in
   `observations`, never a column. A new signal needs no migration, re-observing
   over time is a free time series, and confidence and provenance travel with the
   fact. The vocabulary is governed: a database trigger rejects any signal code
   not in `signal_codes`.
-- **Email finding is pattern-first.** Harvey derives the domain's address format
+- **Email finding is pattern-first.** Orqad Reach derives the domain's address format
   and verifies one candidate rather than brute-forcing name variations, and
   grades every address honestly as `verified` / `risky` / `guess` / `invalid`.
   Only deliverable addresses are ever sent to.
@@ -1272,7 +1266,7 @@ a paid third-party platform to send at all. Both are fixed.
 - **Discovery depth defaults to 30, not 100.** Google removed
   100-results-per-page in September 2025, so depth 100 is now billed as ten
   pages nearly everywhere — and below rank 30 it is mostly directories.
-- **The dashboard's HTML, CSS and JS** are real files in `harvey/web/` instead
+- **The dashboard's HTML, CSS and JS** are real files in `orqad_reach/web/` instead
   of a 1,500-line string literal in `dashboard.py`. Still no build step.
 
 ### Fixed
@@ -1286,8 +1280,8 @@ a paid third-party platform to send at all. Both are fixed.
   checked for Google Ads", which was all of them. Cohorts now read the newest
   observation per company and signal, and require it to be true.
 - **Usage tracking counted every Claude session on the machine**, not just
-  Harvey's. The transcript reconciler is gone; the ledger contains only rows
-  Harvey's own Brain wrote.
+  Orqad Reach's. The transcript reconciler is gone; the ledger contains only rows
+  Orqad Reach's own Brain wrote.
 - **Page titles were being extracted as people** ("Request Service", "Commercial
   Services"), and titles bled between team members.
 - **Confirming a signal before anything had loaded the catalog** reported success
@@ -1300,7 +1294,7 @@ a paid third-party platform to send at all. Both are fixed.
 
 - Test fixtures no longer carry real businesses' phone numbers or street
   addresses.
-- `harvey.local.yaml` (gitignored) overrides the tracked `harvey.yaml`, so a
+- `orqad-reach.local.yaml` (gitignored) overrides the tracked `orqad-reach.yaml`, so a
   fork can hold real product configuration without it reaching a public repo.
 
 ## [0.1.0]

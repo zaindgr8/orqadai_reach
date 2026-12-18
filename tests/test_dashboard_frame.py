@@ -12,9 +12,9 @@ from pathlib import Path
 import pytest
 
 from tests.test_dashboard_signals import client  # noqa: F401  (fixture)
-from sellbird.state import StateManager
+from orqad_reach.state import StateManager
 
-WEB = Path(__file__).resolve().parent.parent / "sellbird" / "web"
+WEB = Path(__file__).resolve().parent.parent / "orqad_reach" / "web"
 PLACES = ["today", "outbound", "inbound", "people", "calendar", "numbers", "setup"]
 # The fifteen tabs of the sidebar this frame replaced: none may go missing.
 OLD_TABS = ["today", "company", "outbox", "inboxes", "conversations", "signals", "discover",
@@ -46,11 +46,11 @@ def test_every_old_tab_is_still_a_screen_inside_one_of_the_seven_places():
 
 def test_the_logo_is_the_signature_file_not_typed_text(client):
     html = client.get("/").text
-    assert "<span>sellbird</span>" not in html
-    assert 'class="logo"' in html
-    svg = client.get("/static/sellbird-signature.svg")
+    assert "<span>orqad-reach</span>" not in html
+    assert 'class="lockup"' in html and "reach-mark.svg" in html
+    svg = client.get("/static/orqad-reach-signature.svg")
     assert svg.status_code == 200 and svg.headers["content-type"].startswith("image/svg+xml")
-    assert "sellbird-signature.svg" in client.get("/static/app.css").text
+    assert "orqad-reach-signature.svg" in client.get("/static/app.css").text
 
 
 def test_the_layout_sizes_to_its_own_frame():
@@ -60,7 +60,7 @@ def test_the_layout_sizes_to_its_own_frame():
     # Window-width rules are left only for the dialog, which lives outside the frame.
     window_rules = re.findall(r"@media \(max-width: \d+px\) \{ (\S+)", css)
     assert set(window_rules) <= {".modal-stats", ".provider-picks"}
-    assert "#1D4ED8" not in css and "#244B62" in css   # Pale Harbor, not the old blue
+    assert "#5B3DF5" in css   # Orqad violet
 
 
 def test_a_screen_fragment_survives_and_a_token_fragment_does_not():

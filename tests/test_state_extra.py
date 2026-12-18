@@ -6,11 +6,11 @@ import json
 import pytest
 import pytest_asyncio
 
-from sellbird.state import StateManager
-from sellbird.models.company import Company
-from sellbird.models.prospect import Prospect
-from sellbird.models.campaign import Campaign, EmailStep
-from sellbird.models.conversation import Conversation, Message
+from orqad_reach.state import StateManager
+from orqad_reach.models.company import Company
+from orqad_reach.models.prospect import Prospect
+from orqad_reach.models.campaign import Campaign, EmailStep
+from orqad_reach.models.conversation import Conversation, Message
 
 
 @pytest_asyncio.fixture
@@ -187,7 +187,7 @@ async def test_update_campaign_fields(state):
 async def test_conversation_add_and_fetch(state):
     convo = Conversation(
         id="", prospect_id="p1", campaign_id="c1",
-        thread=[Message(sender="sellbird", content="Hi")],
+        thread=[Message(sender="orqad-reach", content="Hi")],
         intent="interested",
     )
     vid = await state.add_conversation(convo)

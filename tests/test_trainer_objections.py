@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from sellbird.trainer import Trainer
+from orqad_reach.trainer import Trainer
 
 
 VALID = {

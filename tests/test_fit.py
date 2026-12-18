@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace
 
-from sellbird.fit import company_fit
+from orqad_reach.fit import company_fit
 
 
 def config(dnc=()):

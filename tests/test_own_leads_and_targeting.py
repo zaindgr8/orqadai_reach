@@ -1,8 +1,8 @@
 """Fictional data only (example.com-style)."""
 
-from sellbird.agents.scout import industry_on_site
-from sellbird.email_style import resign
-from sellbird.importer import read_rows
+from orqad_reach.agents.scout import industry_on_site
+from orqad_reach.email_style import resign
+from orqad_reach.importer import read_rows
 
 
 def test_renaming_the_sender_re_signs_only_drafts_the_writer_signed():
