@@ -1,8 +1,8 @@
 """Fictional data only (example.com-style)."""
 
-from orqad_reach.agents.scout import industry_on_site
-from orqad_reach.email_style import resign
-from orqad_reach.importer import read_rows
+from sellbird.agents.scout import industry_on_site
+from sellbird.email_style import resign
+from sellbird.importer import read_rows
 
 
 def test_renaming_the_sender_re_signs_only_drafts_the_writer_signed():
@@ -33,3 +33,8 @@ def test_a_pasted_list_needs_no_header_row():
 def test_a_csv_industry_column_is_kept_for_campaign_grouping():
     people, _ = read_rows("Email,Company,Industry\njo@smile.example,Smile,Dental\n")
     assert people[0]["industry"] == "Dental"
+
+
+def test_a_trade_is_known_by_its_own_words():
+    html = "<html><body>Air conditioning and furnace repair.</body></html>"
+    assert industry_on_site(["HVAC", "Plumbing"], "Cool Co", "", html) == "HVAC"

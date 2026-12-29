@@ -8,8 +8,8 @@ import aiosqlite
 import pytest
 import pytest_asyncio
 
-from orqad_reach.state import StateManager
-from orqad_reach.models.prospect import Prospect
+from sellbird.state import StateManager
+from sellbird.models.prospect import Prospect
 
 
 @pytest_asyncio.fixture
@@ -104,7 +104,7 @@ class _Cfg:
 
 @pytest.mark.asyncio
 async def test_sender_only_sends_verified(state, monkeypatch):
-    from orqad_reach.agents.sender import Sender
+    from sellbird.agents.sender import Sender
 
     # Three prospects: verified, guess, risky
     ids = {}
@@ -121,10 +121,8 @@ async def test_sender_only_sends_verified(state, monkeypatch):
     sender = Sender(brain=None, state=state, config=_Cfg(), env=Env())
 
     # Filter logic mirrors _deploy_campaign's lead selection.
-    from orqad_reach.agents.sender import (
-        SENDABLE_EMAIL_STATUSES, SENDABLE_EMAIL_STATUSES_WITH_RISKY,
-    )
-    allowed = SENDABLE_EMAIL_STATUSES
+    from sellbird.config import EmailChannelConfig, sendable_statuses
+    allowed = sendable_statuses(EmailChannelConfig())
     sendable = []
     for status, pid in ids.items():
         p = await state.get_prospect(pid)
@@ -134,7 +132,7 @@ async def test_sender_only_sends_verified(state, monkeypatch):
     assert sendable[0].email_status == "verified"
 
     # With risky enabled, two become sendable
-    allowed = SENDABLE_EMAIL_STATUSES_WITH_RISKY
+    allowed = sendable_statuses(EmailChannelConfig(send_to_risky=True))
     sendable = [
         await state.get_prospect(pid) for status, pid in ids.items()
         if (await state.get_prospect(pid)).email_status in allowed
@@ -163,8 +161,8 @@ async def _contacted_at(state, email, utc_iso, status="contacted"):
 
 
 def _sender_at(state, monkeypatch, local_now):
-    from orqad_reach.agents import sender as sender_mod
-    from orqad_reach.config import EnvConfig
+    from sellbird.agents import sender as sender_mod
+    from sellbird.config import EnvConfig
 
     monkeypatch.setattr(sender_mod, "_local_now", lambda: local_now)
     return sender_mod.Sender(brain=None, state=state, config=_Cfg(), env=EnvConfig())

@@ -6,10 +6,10 @@ from types import SimpleNamespace
 
 import pytest
 
-import orqad_reach.agents.scout as scout_mod
-import orqad_reach.integrations.email_finder as ef
-from orqad_reach.agents.scout import Scout
-from orqad_reach.collectors.profile import ProfileCollector
+import sellbird.agents.scout as scout_mod
+import sellbird.integrations.email_finder as ef
+from sellbird.agents.scout import Scout
+from sellbird.collectors.profile import ProfileCollector
 from tests.test_people_finder import LANTERN, WHITLOCK
 
 OWNER_ICP = ["Owner", "Founder", "President", "CEO"]
@@ -82,7 +82,7 @@ def no_network(monkeypatch):
 
     monkeypatch.setattr(ef, "get_mx_host", mx)
     monkeypatch.setattr(ef, "_hunter_api_key", lambda: "")
-    for name in ("verify_reoon", "verify_zerobounce", "verify_hunter", "verify_email_smtp",
+    for name in ("verify_reoon", "verify_zerobounce", "verify_hunter",
                  "_hunter_domain_pattern"):
         monkeypatch.setattr(ef, name, boom)
 

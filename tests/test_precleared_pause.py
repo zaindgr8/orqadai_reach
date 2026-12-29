@@ -21,14 +21,14 @@ import httpx
 import pytest
 import pytest_asyncio
 
-from orqad_reach.integrations.precleared import (
+from sellbird.integrations.precleared import (
     BUY_URL,
     STATUS_KEY,
     PreclearedClient,
     hold_message,
 )
-from orqad_reach.state import RECHECK_PREFIX, StateManager
-from orqad_reach.agents.sender import ADDRESS_RETRY_AFTER, DOMAINS_FAILING_TO_PAUSE
+from sellbird.state import RECHECK_PREFIX, StateManager
+from sellbird.agents.sender import ADDRESS_RETRY_AFTER, DOMAINS_FAILING_TO_PAUSE
 from tests.test_outbox_native import FakeProvider, make_sender, seed_prospect
 from tests.test_send_window import WED_0200, approved, pin_now, seed_at, window_sender
 from tests.test_precleared import (
@@ -324,7 +324,7 @@ async def test_a_stored_verdict_between_two_failures_does_not_reset_the_count(st
 
 @pytest.mark.asyncio
 async def test_checking_stops_once_the_cycles_checking_time_is_used(state, monkeypatch):
-    import orqad_reach.agents.sender as sender_module
+    import sellbird.agents.sender as sender_module
 
     monkeypatch.setattr(sender_module, "CHECK_SECONDS_PER_CYCLE", 0.05)
     await people(state, [JANE, SAM])
@@ -400,7 +400,7 @@ async def test_a_failure_not_about_the_address_stops_checks_for_the_cycle(
     json.dumps({"verdict": "ok_with_conditions"}).encode(),
     b"[" * 100_000 + b"]" * 100_000,
 ], ids=["not-json", "not-an-object", "unknown-verdict", "deeply-nested"])
-async def test_an_answer_orqad_reach_cant_read_stops_checks_for_the_cycle(state, content):
+async def test_an_answer_sellbird_cant_read_stops_checks_for_the_cycle(state, content):
     await people(state, [JANE, SAM])
     calls = []
 
@@ -564,7 +564,7 @@ async def test_follow_ups_behind_a_page_of_waiting_first_emails_still_go(state):
 
 @pytest.mark.asyncio
 async def test_an_answer_that_never_finishes_holds_cold_email(state, monkeypatch):
-    import orqad_reach.integrations.precleared as precleared
+    import sellbird.integrations.precleared as precleared
 
     monkeypatch.setattr(precleared, "TOTAL_TIMEOUT", 0.05)
 
@@ -724,7 +724,7 @@ async def test_quiet_hours_still_wake_for_someone_cleared_after_a_hold(state, mo
 
 @pytest.mark.asyncio
 async def test_quiet_hours_find_cleared_follow_up_beyond_first_page(state, monkeypatch):
-    import orqad_reach.agents.sender as sender_module
+    import sellbird.agents.sender as sender_module
 
     monkeypatch.setattr(sender_module, "QUIET_HOURS_SCAN", 2)
     for email in (JANE, ANN):
@@ -760,11 +760,11 @@ async def test_waiting_count_matches_cache_rejection(state, corruption):
 
 @pytest.mark.asyncio
 async def test_the_waiting_count_leaves_out_email_to_people_already_cleared(state):
-    # One new address and twelve people already cleared; the allowance is
+    # One new address and twenty people already cleared; the allowance is
     # used up. The cleared go out as far as the cycle allows and the rest
     # wait for the next cycle, not for the check: one email waits on it.
     await people(state, [JANE])
-    cleared = [f"p{n}@c{n}.example" for n in range(12)]
+    cleared = [f"p{n}@c{n}.example" for n in range(20)]
     await people(state, cleared)
     for email in cleared:
         await store(state, email, OK_BODY)

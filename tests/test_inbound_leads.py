@@ -9,9 +9,9 @@ from contextlib import closing
 
 import pytest
 
-from orqad_reach import agent_policy, form_mail, leads
-from orqad_reach.config import InboundConfig
-from orqad_reach.state import Prospect
+from sellbird import agent_policy, form_mail, leads
+from sellbird.config import InboundConfig
+from sellbird.state import Prospect
 from tests.test_dashboard_signals import client  # noqa: F401  (fixture)
 from tests.test_outbox_native import (  # noqa: F401  (fixture)
     FakeProvider, InboundMessage, make_handler, state,
@@ -178,7 +178,7 @@ async def test_an_answer_waits_for_approval_even_on_autopilot(state):
     assert (await leads.queue_answer(state, Auto, other["lead_id"], body="Hello Lee."))["status"] == "approved"
 
 
-# ── form emails in the inbox Orqad Reach reads ──
+# ── form emails in the inbox Sellbird reads ──
 
 def _form_handler(state, messages, **inbound):
     provider = FakeProvider()
@@ -297,7 +297,7 @@ def test_today_says_when_a_lead_has_no_answer(client):  # noqa: F811
 
 @pytest.mark.asyncio
 async def test_the_mcp_tools_reach_the_lead_routes():
-    from orqad_reach import mcp_server
+    from sellbird import mcp_server
     calls = []
 
     class Client:

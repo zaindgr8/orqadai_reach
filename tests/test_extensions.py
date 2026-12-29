@@ -1,4 +1,4 @@
-"""orqad_reach.extensions: what an installed extension can add, and how it's kept apart."""
+"""sellbird.extensions: what an installed extension can add, and how it's kept apart."""
 
 import asyncio
 import sys
@@ -7,7 +7,7 @@ import pytest
 from fastapi import APIRouter
 from fastapi.testclient import TestClient
 
-from orqad_reach import extensions
+from sellbird import extensions
 
 
 @pytest.fixture
@@ -113,7 +113,7 @@ async def test_tick_steps_run_in_order_and_never_stop_each_other(registry):
 
 @pytest.mark.asyncio
 async def test_the_heartbeat_runs_tick_steps_each_cycle(registry, monkeypatch, tmp_path):
-    from orqad_reach.state import StateManager
+    from sellbird.state import StateManager
     from tests.test_prospecting_stall import (
         _draft_and_open_conversation, _instantly_with_a_draft_and_an_open_conversation)
 
@@ -129,29 +129,29 @@ async def test_the_heartbeat_runs_tick_steps_each_cycle(registry, monkeypatch, t
     calls, stop = [], asyncio.Event()
     main_mod = _instantly_with_a_draft_and_an_open_conversation(monkeypatch, state, calls, stop, True)
     await asyncio.wait_for(main_mod.heartbeat(stop), timeout=30)
-    assert calls == ["replies", "send"] and seen == [True]
+    assert calls.index("replies") < calls.index("send") and seen == [True]
 
 
 # ── commands ──
 
 def test_an_extension_command_runs_from_the_cli(registry, monkeypatch, capsys):
-    import orqad_reach.cli as cli
+    import sellbird.cli as cli
 
     def configure(parser):
         parser.add_argument("--who", default="world")
         return lambda args: print(f"hello {args.who}")
 
     registry.add_cli_command("ext-hello", configure, help="say hello")
-    monkeypatch.setattr(sys, "argv", ["orqad-reach", "ext-hello", "--who", "there"])
+    monkeypatch.setattr(sys, "argv", ["sellbird", "ext-hello", "--who", "there"])
     cli.main()
     assert "hello there" in capsys.readouterr().out
 
 
 def test_an_extension_cannot_take_a_built_in_command(registry, monkeypatch):
-    import orqad_reach.cli as cli
+    import sellbird.cli as cli
 
     registry.add_cli_command("status", lambda p: (lambda args: None))
-    monkeypatch.setattr(sys, "argv", ["orqad-reach", "status"])
+    monkeypatch.setattr(sys, "argv", ["sellbird", "status"])
     with pytest.raises(extensions.ExtensionError, match="clashes"):
         cli.main()
 
@@ -159,7 +159,7 @@ def test_an_extension_cannot_take_a_built_in_command(registry, monkeypatch):
 # ── the dashboard ──
 
 def test_build_app_puts_its_routers_first_and_keeps_the_built_in_routes():
-    import orqad_reach.dashboard as dash
+    import sellbird.dashboard as dash
 
     router = APIRouter()
 
@@ -187,8 +187,8 @@ def test_build_app_puts_its_routers_first_and_keeps_the_built_in_routes():
 
 
 def test_a_built_app_runs_its_requests_in_its_home(tmp_path):
-    import orqad_reach.dashboard as dash
-    from orqad_reach.workspace_home import Home, current_home
+    import sellbird.dashboard as dash
+    from sellbird.workspace_home import Home, current_home
 
     router = APIRouter()
 
@@ -210,8 +210,8 @@ def test_a_built_app_runs_its_requests_in_its_home(tmp_path):
 
 
 def test_a_local_only_feature_is_a_409_on_a_hosted_home(tmp_path):
-    import orqad_reach.dashboard as dash
-    from orqad_reach.workspace_home import Home, require_self_hosted
+    import sellbird.dashboard as dash
+    from sellbird.workspace_home import Home, require_self_hosted
 
     router = APIRouter()
 

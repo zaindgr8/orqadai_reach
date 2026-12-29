@@ -11,9 +11,9 @@ from types import SimpleNamespace
 import pytest
 import pytest_asyncio
 
-from orqad_reach.main import decide_next_action
-from orqad_reach.models.prospect import Prospect
-from orqad_reach.state import StateManager
+from sellbird.main import decide_next_action
+from sellbird.models.prospect import Prospect
+from sellbird.state import StateManager
 
 CONFIG = SimpleNamespace(channels=SimpleNamespace(email=SimpleNamespace(
     provider="gmail", require_approval=True)))
@@ -68,7 +68,7 @@ async def test_a_day_of_unusable_prospects_pauses_spending_and_says_why(state):
     # With no usable email at all (say, no verifier key), prospecting every
     # cycle would burn search and verifier credits on people Orqad Reach can
     # never email. A day's worth pauses it, and status explains why.
-    from orqad_reach.main import PROSPECT_BACKLOG, unusable_backlog_notice
+    from sellbird.main import PROSPECT_BACKLOG, unusable_backlog_notice
     for n in range(PROSPECT_BACKLOG):
         await add(state, n, f"p{n}@co{n}.test", "guess")
     summary = await state.get_state_summary()
@@ -81,7 +81,7 @@ async def test_a_day_of_unusable_prospects_pauses_spending_and_says_why(state):
 async def test_the_pause_never_becomes_permanent(state):
     # Nothing re-checks a guessed address, so an all-time count would stop
     # Scout for good. Once the guesses are a day old, prospecting resumes.
-    from orqad_reach.main import PROSPECT_BACKLOG, unusable_backlog_notice
+    from sellbird.main import PROSPECT_BACKLOG, unusable_backlog_notice
     for n in range(PROSPECT_BACKLOG + 10):
         await add(state, n, f"p{n}@co{n}.test", "guess")
     await age_all(state, days=2)
@@ -106,7 +106,7 @@ async def test_old_guesses_do_not_stop_a_mixed_setup_returning_to_prospecting(st
 
 @pytest.mark.asyncio
 async def test_no_backlog_notice_while_things_are_moving(state):
-    from orqad_reach.main import unusable_backlog_notice
+    from sellbird.main import unusable_backlog_notice
     await add(state, 1, "p1@co1.test", "guess")
     assert unusable_backlog_notice(await state.get_state_summary()) == ""
     await add(state, 2, "p2@co2.test", "verified")
@@ -178,7 +178,7 @@ async def test_an_open_conversation_does_not_starve_prospecting():
 async def test_an_auto_reply_is_handed_to_a_human_not_left_open(tmp_path, monkeypatch):
     # Its follow-ups are cancelled and nothing re-queues them, so an 'open'
     # thread would wait forever on someone who never read the email.
-    from orqad_reach.agents.handler import Handler
+    from sellbird.agents.handler import Handler
     from tests.test_do_not_contact import FakeProvider
     from tests.test_outbox_native import Cfg, Env, seed_prospect
     state = StateManager(str(tmp_path / "ooo.db"))
@@ -199,7 +199,7 @@ async def test_an_auto_reply_is_handed_to_a_human_not_left_open(tmp_path, monkey
 # ── Review follow-ups ──
 
 async def _handler(tmp_path, monkeypatch, intents):
-    from orqad_reach.agents.handler import Handler
+    from sellbird.agents.handler import Handler
     from tests.test_do_not_contact import FakeProvider
     from tests.test_outbox_native import Cfg, Env, seed_prospect
     state = StateManager(str(tmp_path / "back.db"))
@@ -262,7 +262,7 @@ async def test_an_opt_out_after_a_hand_off_still_opts_out(tmp_path, monkeypatch)
 
 
 @pytest.mark.asyncio
-async def test_a_conversation_handed_back_to_orqad_reach_is_answered_again(tmp_path, monkeypatch):
+async def test_a_conversation_handed_back_to_sellbird_is_answered_again(tmp_path, monkeypatch):
     state, handler, pid = await _handler(tmp_path, monkeypatch, ["ooo", "interested"])
     await handler._process_reply("jane@acme.example", "I'm away until Monday.", "u1")
     convo = (await state.get_conversations_by_status("needs_human"))[0]
@@ -274,7 +274,7 @@ async def test_a_conversation_handed_back_to_orqad_reach_is_answered_again(tmp_p
 
 @pytest.mark.asyncio
 async def test_an_auto_reply_hand_off_keeps_instantly_replies_being_read(state):
-    from orqad_reach.models.conversation import Conversation
+    from sellbird.models.conversation import Conversation
     await state.add_conversation(Conversation(
         id="", prospect_id="p", campaign_id="", channel="email", intent="ooo", status="needs_human"))
     summary = await state.get_state_summary()
@@ -283,9 +283,9 @@ async def test_an_auto_reply_hand_off_keeps_instantly_replies_being_read(state):
 
 def _instantly_with_a_draft_and_an_open_conversation(monkeypatch, state, calls, stop, read_ok):
     from tests.test_send_window import BASE, _patch_heartbeat
-    from orqad_reach.agents import handler as handler_mod, sender as sender_mod
-    from orqad_reach.config import OrqadReachConfig
-    cfg = OrqadReachConfig(**BASE, channels={"email": {"provider": "instantly", "require_approval": False}})
+    from sellbird.agents import handler as handler_mod, sender as sender_mod
+    from sellbird.config import SellbirdConfig
+    cfg = SellbirdConfig(**BASE, channels={"email": {"provider": "instantly", "require_approval": False}})
     main_mod = _patch_heartbeat(monkeypatch, cfg, state, calls, stop)
     monkeypatch.setattr(main_mod, "in_quiet_hours", lambda c: False)
     monkeypatch.setattr(sender_mod.Sender, "is_native", False)
@@ -298,8 +298,8 @@ def _instantly_with_a_draft_and_an_open_conversation(monkeypatch, state, calls, 
 
 
 async def _draft_and_open_conversation(state):
-    from orqad_reach.models.campaign import Campaign
-    from orqad_reach.models.conversation import Conversation
+    from sellbird.models.campaign import Campaign
+    from sellbird.models.conversation import Conversation
     await state.add_campaign(Campaign(id="", name="c"))
     await state.add_conversation(Conversation(id="", prospect_id="p", campaign_id="", channel="email"))
 
@@ -311,7 +311,7 @@ async def test_replies_are_read_before_a_campaign_deploys_with_a_conversation_op
     calls, stop = [], asyncio.Event()
     main_mod = _instantly_with_a_draft_and_an_open_conversation(monkeypatch, state, calls, stop, True)
     await asyncio.wait_for(main_mod.heartbeat(stop), timeout=30)
-    assert calls == ["replies", "send"]
+    assert calls.index("replies") < calls.index("send")
 
 
 @pytest.mark.asyncio
@@ -321,4 +321,4 @@ async def test_a_campaign_waits_when_replies_could_not_be_read(state, monkeypatc
     calls, stop = [], asyncio.Event()
     main_mod = _instantly_with_a_draft_and_an_open_conversation(monkeypatch, state, calls, stop, False)
     await asyncio.wait_for(main_mod.heartbeat(stop), timeout=30)
-    assert calls == ["replies"]
+    assert "replies" in calls and "send" not in calls

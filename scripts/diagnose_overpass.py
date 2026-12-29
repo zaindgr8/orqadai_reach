@@ -14,9 +14,9 @@ possible culprits:
 
 It is deliberately inert: it never opens the Orqad Reach database, never writes a
 company or an observation, never runs a pipeline stage, and never sends mail.
-It imports ``orqad_reach.collectors.discover`` only to read the endpoint list and
+It imports ``sellbird.collectors.discover`` only to read the endpoint list and
 the retry statuses, so what is probed is what Orqad Reach is actually configured
-with. That import pulls in ``orqad_reach.models`` and nothing that connects.
+with. That import pulls in ``sellbird.models`` and nothing that connects.
 
 Network discipline, because these are volunteer servers:
 
@@ -58,7 +58,7 @@ import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from orqad_reach.collectors.discover import OpenStreetMap  # noqa: E402
+from sellbird.collectors.discover import OpenStreetMap  # noqa: E402
 
 # The smallest valid Overpass query there is: one node, by id, no area filter.
 QUERY = "[out:json][timeout:10];node(1);out;"
@@ -69,8 +69,8 @@ QUERY = "[out:json][timeout:10];node(1);out;"
 # so asking is cheap: a few cafes in downtown Denver, 1km radius.
 COVERAGE = ("[out:json][timeout:25];"
             "node[amenity=cafe](around:1000,39.7392,-104.9903);out count;")
-HEADERS = {"User-Agent": "Orqad Reach/0.1 diagnostics (one-off mirror probe; "
-                         "github.com/zaindgr8/orqadai_reach)"}
+HEADERS = {"User-Agent": "Orqad-Reach/0.1 diagnostics (one-off mirror probe; "
+                         "github.com/ethanplusai/sellbird)"}
 
 
 def resolve(host):

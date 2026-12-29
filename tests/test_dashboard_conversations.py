@@ -6,7 +6,7 @@ import json
 import sqlite3
 
 from tests.test_dashboard_signals import client  # noqa: F401  (fixture)
-from orqad_reach.state import StateManager
+from sellbird.state import StateManager
 
 
 def _sql(db, query, params=()):
@@ -201,10 +201,10 @@ def _render_actions(convo):
     node = shutil.which("node")
     if not node:
         pytest.skip("node is not installed")
-    source = (Path(__file__).resolve().parent.parent / "orqad_reach" / "web" / "app.js").read_text(encoding="utf-8")
+    source = (Path(__file__).resolve().parent.parent / "sellbird" / "web" / "app.js").read_text(encoding="utf-8")
     parts = []
     for pattern in (r"^function escHtml\(.*?^}\n", r"^function jsq\(.*?^}\n",
-                    r"^function icon\(.*?^}\n", r"^function convoActions\(.*?^}\n"):
+                    r"^function icon\(.*?^}\n", r"^function replyBtn\(.*?^}\n", r"^function convoActions\(.*?^}\n"):
         match = re.search(pattern, source, re.S | re.M)
         assert match, pattern
         parts.append(match.group(0))

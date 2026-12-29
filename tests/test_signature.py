@@ -1,4 +1,4 @@
-"""A logo under every email: loading it safely, the HTML around Orqad Reach's
+"""A logo under every email: loading it safely, the HTML around Sellbird's
 text, the MIME layout for Gmail/SMTP, and the outbox holding when the logo
 can't be used. Microsoft's Graph calls are tested in test_microsoft.py."""
 
@@ -12,9 +12,9 @@ from unittest.mock import AsyncMock
 import pytest
 from pydantic import ValidationError
 
-from orqad_reach.config import SignatureConfig
-from orqad_reach.integrations import signature
-from orqad_reach.integrations.signature import (
+from sellbird.config import SignatureConfig
+from sellbird.integrations import signature
+from sellbird.integrations.signature import (
     MAX_LOGO_BYTES,
     SignatureError,
     load_signature,
@@ -183,7 +183,7 @@ def test_mime_without_signature_is_plain_text():
 
 @pytest.mark.asyncio
 async def test_smtp_sends_the_signed_message(logo, monkeypatch):
-    from orqad_reach.integrations import smtp_mail
+    from sellbird.integrations import smtp_mail
     sent = []
     async def fake_send(msg, **kwargs):
         sent.append(msg)
@@ -201,7 +201,7 @@ async def test_smtp_sends_the_signed_message(logo, monkeypatch):
 @pytest.mark.asyncio
 async def test_gmail_sends_the_signed_message(logo):
     import base64
-    from orqad_reach.integrations import gmail
+    from sellbird.integrations import gmail
     cfg = config(logo=str(logo))
     cfg.persona = SimpleNamespace(name="Sam", email="sam@sender.example", company="Acme")
     p = gmail.GmailProvider(cfg, SimpleNamespace())
@@ -218,7 +218,7 @@ async def test_gmail_sends_the_signed_message(logo):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("provider", ["smtp", "gmail"])
 async def test_unusable_logo_sends_nothing(tmp_path, provider, monkeypatch):
-    from orqad_reach.integrations import gmail, smtp_mail
+    from sellbird.integrations import gmail, smtp_mail
     cfg = config(logo=str(tmp_path / "missing.png"))
     cfg.persona = SimpleNamespace(name="Sam", email="sam@sender.example", company="Acme")
     monkeypatch.setattr(smtp_mail.aiosmtplib, "send", AsyncMock())
@@ -242,7 +242,7 @@ async def test_unusable_logo_sends_nothing(tmp_path, provider, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_outbox_holds_while_the_logo_is_unusable(tmp_path, logo, monkeypatch):
-    from orqad_reach.state import StateManager
+    from sellbird.state import StateManager
     from tests.test_outbox_native import Cfg, FakeProvider, _now_iso, make_sender, seed_prospect
     state = StateManager(str(tmp_path / "state.db"))
     await state.init_db()
@@ -269,7 +269,7 @@ async def test_outbox_holds_while_the_logo_is_unusable(tmp_path, logo, monkeypat
 
 
 def test_an_unusable_logo_is_explained_on_today():
-    from orqad_reach.sending_mode import held_message
+    from sellbird.sending_mode import held_message
     title, detail = held_message(
         {"reason": "email signature: logo file not found: logo.png", "since": "2026-10-31T10:00:00"}, 2)
     assert "logo" in title and "inbox" not in title
@@ -298,8 +298,8 @@ def test_a_path_that_cant_even_be_resolved_is_a_problem_not_a_crash(logo):
 
 @pytest.mark.asyncio
 async def test_a_logo_that_breaks_mid_drain_leaves_email_waiting_not_failed(tmp_path, monkeypatch):
-    from orqad_reach.integrations.mail_provider import SendResult
-    from orqad_reach.state import StateManager
+    from sellbird.integrations.mail_provider import SendResult
+    from sellbird.state import StateManager
     from tests.test_outbox_native import FakeProvider, _now_iso, make_sender, seed_prospect
     state = StateManager(str(tmp_path / "state.db"))
     await state.init_db()
@@ -320,3 +320,67 @@ async def test_a_logo_that_breaks_mid_drain_leaves_email_waiting_not_failed(tmp_
     assert await state.get_outbox(status="failed") == []
     assert len(await state.get_outbox(status="approved")) == 1
     assert "logo file not found" in (await state.current_sends_held())["reason"]
+
+
+# ── the sender card ──────────────────────────────────────────────────
+
+def card_config(tmp_path, **settings):
+    photo = tmp_path / "me.png"
+    photo.write_bytes(png(40, 40))
+    return SimpleNamespace(
+        persona=SimpleNamespace(company="Acme", name="Pat Example", role="Founder",
+                                linkedin="https://www.linkedin.com/in/pat-example"),
+        channels=SimpleNamespace(email=SimpleNamespace(signature=SignatureConfig(
+            photo=str(photo), website="https://acme.example",
+            linkedin="https://www.linkedin.com/in/pat-example", **settings))),
+        compliance=SimpleNamespace(postal_address="Acme, 1 Main St, Springfield, IL 62701, USA",
+                                   opt_out_line="Not interested? Just let me know."),
+    )
+
+
+def test_card_alone_turns_the_signature_on(tmp_path):
+    sig = load_signature(card_config(tmp_path))
+    assert sig and sig.logo is None and sig.has_card
+    assert sig.photo.width == 72 and sig.linkedin.endswith("/pat-example")
+
+
+def test_card_shows_full_name_links_and_footer_as_small_print(tmp_path, monkeypatch):
+    monkeypatch.setattr("sellbird.config.compliance_footer_lines",
+                        lambda c: [c.compliance.postal_address, c.compliance.opt_out_line])
+    sig = load_signature(card_config(tmp_path))
+    body = ("Hi Sam,\n\nA short note.\n\nPat\n\n"
+            "Acme, 1 Main St, Springfield, IL 62701, USA\nNot interested? Just let me know.")
+    out = render_html(body, sig)
+    assert "Pat Example" in out and "Founder, Acme" in out
+    assert 'href="https://www.linkedin.com/in/pat-example"' in out
+    assert ">acme.example</a>" in out
+    assert f'cid:{sig.photo.content_id}' in out
+    # The bare first-name sign-off gives way to the card's full name.
+    assert "<p style=\"margin:0 0 1em 0\">Pat</p>" not in out
+    # The footer is under the card, once.
+    assert out.count("1 Main St") == 1 and out.index("Pat Example") < out.index("1 Main St")
+
+
+def test_mime_carries_the_photo_inline(tmp_path):
+    sig = load_signature(card_config(tmp_path))
+    msg = EmailMessage()
+    set_body(msg, "Hello", sig)
+    parsed = email.message_from_bytes(msg.as_bytes(), policy=email.policy.default)
+    cids = [p["Content-ID"] for p in parsed.walk() if p.get_content_maintype() == "image"]
+    assert cids == [f"<{sig.photo.content_id}>"]
+
+
+def test_bad_card_links_are_rejected():
+    with pytest.raises(ValidationError):
+        SignatureConfig(website="javascript:alert(1)")
+    with pytest.raises(ValidationError):
+        SignatureConfig(photo_size=5)
+
+
+def test_a_linkedin_on_the_persona_alone_keeps_email_plain_text():
+    cfg = SimpleNamespace(
+        persona=SimpleNamespace(company="Acme", name="Pat Example", role="Founder",
+                                linkedin="https://www.linkedin.com/in/pat-example"),
+        channels=SimpleNamespace(email=SimpleNamespace(signature=SignatureConfig())),
+    )
+    assert load_signature(cfg) is None

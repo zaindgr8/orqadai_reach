@@ -3,16 +3,21 @@
 ## The dashboard
 
 ```bash
-orqad-reach dashboard     # prints the link to open, e.g. http://127.0.0.1:5555/#token=…
+sellbird dashboard     # prints the link to open, e.g. http://127.0.0.1:5555/#token=…
 ```
 
-**Opening it.** The dashboard can change your mail settings, approve the outbox and start Orqad Reach, so it is locked to you, not just to your machine. On first start it creates a random token in `data/dashboard-token` (readable only by you) and prints a link carrying it after the `#`. Open that link: the page keeps the token for that browser tab only and removes it from the address bar. A new tab, or a tab opened without the link, shows a locked screen; paste the token there, or run `orqad-reach dashboard --url` to print the link again. Every API request needs the token as an `Authorization: Bearer` header — scripts and `curl` included — and the token is never accepted from a cookie or a query string. Delete `data/dashboard-token` and restart the dashboard to replace it.
+**Opening it.** The dashboard can change your mail settings, approve the outbox and start Orqad Reach, so it is locked to you, not just to your machine. On first start it creates a random token in `data/dashboard-token` (readable only by you) and prints a link carrying it after the `#`. Open that link: the page keeps the token for that browser tab only and removes it from the address bar. A new tab, or a tab opened without the link, shows a locked screen; paste the token there, or run `sellbird dashboard --url` to print the link again. Every API request needs the token as an `Authorization: Bearer` header — scripts and `curl` included — and the token is never accepted from a cookie or a query string. Delete `data/dashboard-token` and restart the dashboard to replace it.
 
 **It only listens on this machine.** `--host` accepts loopback addresses only (`127.0.0.1`, `::1`, `localhost`), and requests must name one of them in their `Host` header, which also stops a DNS name pointed at 127.0.0.1 from reaching it. Requests sent by other websites open in your browser are refused. To use it from another computer, tunnel instead of exposing it: `ssh -L 5555:127.0.0.1:5555 your-machine`, then open the printed link locally. The token protects against other users and other websites, not against programs already running as your own user account, which can read the token file just as they can read `.env` or the database.
 
 **Windows:** the token file is protected by the permissions of the folder it lives in (your user profile normally restricts this to you); Orqad Reach doesn't apply POSIX file modes there.
 
-Plain HTML, CSS and JavaScript served from `orqad_reach/web/`. No build step, no framework, no bundler — edit `app.css` and reload. Fonts are vendored, so it renders correctly with the network off.
+Plain HTML, CSS and JavaScript served from `sellbird/web/`. No build step, no framework, no bundler — edit `app.css` and reload. Fonts are vendored, so it renders correctly with the network off.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/today-dark.png">
+  <img alt="The Today page: one sentence on what Claude did in the last day, four headline figures with trends, the setup steps left, and what needs you" src="screenshots/today-light.png">
+</picture>
 
 There is no sidebar. A dock floats at the bottom with six places, and Set up at its end. A count on a place means something is waiting there. The layout reads the size of its own frame, not the window, so it works the same in a browser, on a phone, and inside the 320 to 420 pixel side panel of an agent app such as Claude desktop or Codex. Today, Outbound, Calendar and Numbers each open with one sentence on where things stand.
 
@@ -34,15 +39,47 @@ Under **Set up** there are also: **Email records** (MX, SPF, DKIM and DMARC on e
 
 Addresses work as links: `#outbox`, `#signals`, `#calendar` and so on open that screen.
 
-Colour is kept for meaning. The surface is neutral and a single accent, Pale Harbor, marks what you can act on and where you are. Status (waiting on you, done, failed, running) uses the same small set of tones on every screen. Figures are tabular, so columns line up and a changing number does not shift the layout. The logo is `orqad_reach/web/orqad-reach-signature.svg`, drawn as a mask so it takes the text colour.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/numbers-dark.png">
+  <img alt="The Numbers page: 9 replies from 57 emails in the last 30 days, with people found, emails sent, replies and meetings over time" src="screenshots/numbers-light.png">
+</picture>
+
+Colour is kept for meaning. The surface is neutral and a single accent, Pale Harbor, marks what you can act on and where you are. Status (waiting on you, done, failed, running) uses the same small set of tones on every screen. Figures are tabular, so columns line up and a changing number does not shift the layout. The logo is the real signature file, `sellbird/web/sellbird-signature.svg`, drawn as a mask so it takes the text colour.
 
 Appearance has three states: `auto` follows your OS and is the default, or pick light or dark under Set up. Dark mode uses the same layout with a different set of colour tokens.
 
 ---
 
+## Several people, each with their own workspace
+
+`sellbird accounts --port 5556` puts an email sign-in in front of the dashboard. Everyone
+gets their own folder under `data/accounts/`: their own database, settings, keys, mailbox
+sign-in and engine, run as separate processes. The first workspace is the owner's: sign in
+with `DASHBOARD_LOGIN_EMAIL` and `DASHBOARD_LOGIN_PASSWORD` from `.env`, and the data
+already there stays where it is.
+
+On the **Users** page (top right, owner only), type someone's email and a password and
+press **Create user**. They can sign in at once. **New password** replaces a forgotten one.
+These passwords are kept only as salted hashes in `data/accounts.db`, and nothing else is
+needed.
+
+To let people sign up themselves, use [Supabase Auth](https://supabase.com/docs/guides/auth),
+which then holds their passwords. Put `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` in `.env`; the secret key and database
+password are never needed. In Supabase, under Authentication, URL Configuration, add
+`http://127.0.0.1:5556/account` to the redirect URLs, and keep "Confirm email" on.
+
+Then add their address under "Let someone choose their own password" on the Users page and
+send them the sign-up link. Anyone who signs up without being added waits for approval. Blocking someone
+signs them out, stops their engine and keeps their data.
+
+Everyone's emails are written with the Claude or ChatGPT login of the computer running
+Orqad Reach. Workspaces keep people using the app apart; they don't protect against someone
+who can run programs on that computer. The server listens on this computer only: to host
+it, put an HTTPS proxy in front and set `ACCOUNTS_PUBLIC_URL`.
+
 ## How the data is stored
 
-SQLite at `data/orqad-reach.db`. One idea drives the schema:
+SQLite at `data/sellbird.db`. One idea drives the schema:
 
 > **Every fact is a row, never a column.**
 

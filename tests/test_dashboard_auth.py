@@ -1,7 +1,7 @@
-"""Who may use the dashboard API (orqad_reach/dashboard_auth.py).
+"""Who may use the dashboard API (sellbird/dashboard_auth.py).
 
 Everything here runs against throwaway paths: the token, .env, database and
-PID/log files are all redirected into tmp_path, and starting Orqad Reach is
+PID/log files are all redirected into tmp_path, and starting Sellbird is
 stubbed. Covers: every route needs the token (enumerated, so a new route
 can't slip through), the public shell carries no data, Host/Origin/fetch
 metadata checks, cross-site "simple" requests, token storage, .env
@@ -19,6 +19,7 @@ import stat
 import subprocess
 import sys
 import threading
+from unittest.mock import AsyncMock
 import time
 from pathlib import Path
 
@@ -27,8 +28,8 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.routing import Route
 
-import orqad_reach.dashboard as dash
-from orqad_reach import dashboard_auth as auth
+import sellbird.dashboard as dash
+from sellbird import dashboard_auth as auth
 
 POSIX = pytest.mark.skipif(os.name == "nt", reason="POSIX file modes (Windows uses ACLs)")
 ORIGIN = "http://127.0.0.1:5555"
@@ -41,16 +42,16 @@ def env(tmp_path, monkeypatch):
     """Every path the dashboard writes, redirected; Popen stubbed."""
     (tmp_path / "data").mkdir()
     monkeypatch.setattr(dash, "ENV_FILE", tmp_path / ".env")
-    monkeypatch.setattr(dash, "DB_PATH", tmp_path / "data" / "orqad-reach.db")
-    monkeypatch.setattr(dash, "PID_FILE", tmp_path / "data" / "orqad-reach.pid")
-    monkeypatch.setattr(dash, "LOG_FILE", tmp_path / "data" / "orqad-reach.log")
+    monkeypatch.setattr(dash, "DB_PATH", tmp_path / "data" / "sellbird.db")
+    monkeypatch.setattr(dash, "PID_FILE", tmp_path / "data" / "sellbird.pid")
+    monkeypatch.setattr(dash, "LOG_FILE", tmp_path / "data" / "sellbird.log")
     dash.token_store.configure(tmp_path / "data" / "dashboard-token")
     spawned = []
 
     class NoPopen:
         def __init__(self, *a, **k):
             spawned.append(a)
-            raise AssertionError("Orqad Reach must not be started by this request")
+            raise AssertionError("Sellbird must not be started by this request")
 
     monkeypatch.setattr(dash.subprocess, "Popen", NoPopen)
     return {"dir": tmp_path, "spawned": spawned, "token": dash.token_store.get()}
@@ -81,14 +82,14 @@ def _protected_requests():
         # its own refusals are in test_agent_pane_and_cards.
         if route.path == "/api/pane/redeem":
             continue
-        # Email/password sign-in is reached with no token, by design; it
-        # answers only yes/no (config) or checks the .env credentials.
-        if route.path in ("/api/login", "/api/login/config"):
-            continue
         # A card's click carries a pass, not the token, and comes from the
         # card's own origin, by design; it can only switch an open tab's page.
         # Its refusals (bad origin, pass, page, rate) are in test_navigate.
         if route.path == auth.CARD_NAV_PATH:
+            continue
+        # The sign-in form: whether it's on, and swapping the email and
+        # password from .env for the token. Its refusals are tested below.
+        if route.path in (auth.LOGIN_PATH, "/api/login/config"):
             continue
         path = re.sub(r"\{[^}]+\}", "x", route.path)
         for method in sorted(route.methods - {"HEAD"}):
@@ -131,7 +132,7 @@ def test_token_in_query_or_cookie_is_ignored(anon, env):
     tok = env["token"]
     for params in ({"token": tok}, {"t": tok}, {"access_token": tok}):
         assert anon.get("/api/companies", params=params).status_code == 401
-    for cookie in (f"token={tok}", f"orqad_reach_token={tok}", f"Authorization=Bearer {tok}"):
+    for cookie in (f"token={tok}", f"sellbird_token={tok}", f"Authorization=Bearer {tok}"):
         assert anon.get("/api/companies", headers={"Cookie": cookie}).status_code == 401
 
 
@@ -202,7 +203,7 @@ def test_only_get_and_head_of_the_shell_are_public(anon):
     "127.0.0.1:abc", "127.0.0.1:99999", "127.0.0.1:", "[::1", "::1", "[127.0.0.1]",
     "127.1", "0.0.0.0", "0x7f000001", "2130706433", "192.168.1.10", "localhost:5555:1",
     "localhost:5555 ", "local%68ost", "[::1]x", "[fe80::1%25lo0]:5555",
-    # Zone IDs on loopback: ipaddress calls "::1%lo0" loopback, Orqad Reach doesn't.
+    # Zone IDs on loopback: ipaddress calls "::1%lo0" loopback, Sellbird doesn't.
     "[::1%lo0]:5555", "[::1%lo0]", "[::1%25lo0]:5555", "[::1%1]", "[0:0:0:0:0:0:0:1%lo0]",
 ])
 def test_non_loopback_or_malformed_hosts_are_refused(env, host):
@@ -322,7 +323,7 @@ def test_cross_site_simple_requests_change_nothing(env, content_type):
     form: no custom headers, a CORS-safelisted content type."""
     body = json.dumps({"SMTP_HOST": "relay.example.test"})
     with TestClient(dash.app, base_url=ORIGIN) as c:
-        for path in ("/api/settings/env", "/api/orqad-reach/start", "/api/outbox/approve-all",
+        for path in ("/api/settings/env", "/api/sellbird/start", "/api/outbox/approve-all",
                      "/api/sending/resume", "/api/signals/status"):
             r = c.post(path, content=body, headers={**CROSS_SITE, "Content-Type": content_type})
             assert r.status_code == 403
@@ -380,7 +381,7 @@ def test_imap_and_microsoft_settings_round_trip(authed):
     assert data["m365_authorized"] in (True, False)
 
 
-def test_a_port_orqad_reach_cannot_parse_is_refused(authed):
+def test_a_port_sellbird_cannot_parse_is_refused(authed):
     r = authed.post("/api/settings/env", json={"IMAP_PORT": "993 SSL"})
     assert r.status_code == 400 and not dash.ENV_FILE.exists()
     assert authed.post("/api/settings/env", json={"IMAP_PORT": ""}).json()["success"]   # blank = default
@@ -409,7 +410,7 @@ def test_new_env_file_is_owner_only_whatever_the_umask(authed):
 
 @POSIX
 def test_existing_env_file_is_tightened_and_its_other_lines_kept(authed, env):
-    original = ("# Orqad Reach settings\n"
+    original = ("# Sellbird settings\n"
                 "INSTANTLY_API_KEY=keep-me\n"
                 "\n"
                 "export SMTP_HOST=old.example.test\n"
@@ -420,7 +421,7 @@ def test_existing_env_file_is_tightened_and_its_other_lines_kept(authed, env):
     assert authed.post("/api/settings/env",
                        json={"SMTP_HOST": "new.example.test", "SMTP_PORT": 587}).json()["success"]
     text = dash.ENV_FILE.read_text()
-    assert text == ("# Orqad Reach settings\n"
+    assert text == ("# Sellbird settings\n"
                     "INSTANTLY_API_KEY=keep-me\n"
                     "\n"
                     "SMTP_HOST=new.example.test\n"
@@ -710,7 +711,7 @@ def test_startup_fails_closed_without_a_usable_token(env, monkeypatch):
 
 
 def test_cli_dashboard_refuses_and_prints_links(env, monkeypatch, capsys):
-    import orqad_reach.cli as cli
+    import sellbird.cli as cli
     import uvicorn
     monkeypatch.setattr(uvicorn, "run", lambda *a, **k: pytest.fail("must not start"))
     args = type("A", (), {"host": "0.0.0.0", "port": 5555, "url": False})()
@@ -734,21 +735,21 @@ def _free_port():
 START = """
 import sys
 from pathlib import Path
-import orqad_reach.dashboard as dash
+import sellbird.dashboard as dash
 work = Path(sys.argv[1])
 dash.ENV_FILE = work / ".env"
-dash.DB_PATH = work / "data" / "orqad-reach.db"
-dash.PID_FILE = work / "data" / "orqad-reach.pid"
-dash.LOG_FILE = work / "data" / "orqad-reach.log"
+dash.DB_PATH = work / "data" / "sellbird.db"
+dash.PID_FILE = work / "data" / "sellbird.pid"
+dash.LOG_FILE = work / "data" / "sellbird.log"
 dash.token_store.configure(work / "data" / "dashboard-token")
-from orqad_reach.cli import main
-sys.argv = ["orqad-reach", "dashboard", "--port", sys.argv[2]]
+from sellbird.cli import main
+sys.argv = ["sellbird", "dashboard", "--port", sys.argv[2]]
 main()
 """
 
 
 def test_real_server_started_like_the_cli(tmp_path):
-    """uvicorn on a real loopback socket, started through `orqad-reach dashboard`."""
+    """uvicorn on a real loopback socket, started through `sellbird dashboard`."""
     port = _free_port()
     script = tmp_path / "start.py"
     script.write_text(START)
@@ -880,11 +881,46 @@ def test_collected_links_cannot_run_script_in_the_dashboard():
 
 def test_app_js_only_talks_to_the_api_through_authfetch():
     app = (WEB / "app.js").read_text(encoding="utf-8")
-    # Only the public sign-in calls fetch directly; everything else goes
-    # through authFetch so the token is attached in exactly one place.
-    assert app.count("fetch('/api/login") == 2
-    assert re.findall(r"(?<![A-Za-z])fetch\(", app) == ["fetch(", "fetch("]
+    assert re.findall(r"(?<![A-Za-z])fetch\(", app) == []
     assert "authFetch(" in app
-    assert "localStorage.setItem('orqad-reach-dashboard" not in app
+    assert "localStorage.setItem('sellbird-dashboard" not in app
     html = (WEB / "index.html").read_text(encoding="utf-8")
     assert "downloadCsv('/api/export/prospects.csv'" in html
+
+
+# ── email and password sign-in ───────────────────────────────────────
+
+@pytest.fixture
+def login(env, monkeypatch):
+    monkeypatch.setattr(dash, "_login_credentials", lambda: ("pat@example.com", "s3cret-example"))
+    monkeypatch.setattr(dash.asyncio, "sleep", AsyncMock())
+    dash._login_failures.clear()
+    yield
+    dash._login_failures.clear()
+
+
+def test_login_swaps_the_right_password_for_the_token(anon, env, login):
+    assert anon.get("/api/login/config").json() == {"enabled": True}
+    r = anon.post(auth.LOGIN_PATH, json={"email": "PAT@example.com", "password": "s3cret-example"})
+    assert r.status_code == 200 and r.json()["token"] == env["token"]
+
+
+def test_login_refuses_a_wrong_password_and_then_slows_down(anon, login):
+    for _ in range(5):
+        r = anon.post(auth.LOGIN_PATH, json={"email": "pat@example.com", "password": "nope"})
+        assert r.status_code == 401 and "token" not in r.json()
+    r = anon.post(auth.LOGIN_PATH, json={"email": "pat@example.com", "password": "s3cret-example"})
+    assert r.status_code == 429
+
+
+def test_login_refuses_another_site(anon, login):
+    r = anon.post(auth.LOGIN_PATH, json={"email": "pat@example.com", "password": "s3cret-example"},
+                  headers=CROSS_SITE)
+    assert r.status_code == 403
+
+
+def test_login_is_off_without_credentials(anon, env, monkeypatch):
+    monkeypatch.setattr(dash, "_login_credentials", lambda: ("", ""))
+    assert anon.get("/api/login/config").json() == {"enabled": False}
+    r = anon.post(auth.LOGIN_PATH, json={"email": "a@example.com", "password": "x"})
+    assert r.status_code == 404

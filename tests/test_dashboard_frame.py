@@ -12,9 +12,9 @@ from pathlib import Path
 import pytest
 
 from tests.test_dashboard_signals import client  # noqa: F401  (fixture)
-from orqad_reach.state import StateManager
+from sellbird.state import StateManager
 
-WEB = Path(__file__).resolve().parent.parent / "orqad_reach" / "web"
+WEB = Path(__file__).resolve().parent.parent / "sellbird" / "web"
 PLACES = ["today", "outbound", "inbound", "people", "calendar", "numbers", "setup"]
 # The fifteen tabs of the sidebar this frame replaced: none may go missing.
 OLD_TABS = ["today", "company", "outbox", "inboxes", "conversations", "signals", "discover",
@@ -44,13 +44,13 @@ def test_every_old_tab_is_still_a_screen_inside_one_of_the_seven_places():
         assert f'<div id="{screen}" class="section' in html, screen
 
 
-def test_the_logo_is_the_signature_file_not_typed_text(client):
+def test_the_logo_is_the_reach_lockup(client):
     html = client.get("/").text
-    assert "<span>orqad-reach</span>" not in html
-    assert 'class="lockup"' in html and "reach-mark.svg" in html
-    svg = client.get("/static/orqad-reach-signature.svg")
+    assert "<span>sellbird</span>" not in html
+    assert 'class="lockup"' in html and 'src="/static/reach-mark.svg"' in html
+    svg = client.get("/static/reach-mark.svg")
     assert svg.status_code == 200 and svg.headers["content-type"].startswith("image/svg+xml")
-    assert "orqad-reach-signature.svg" in client.get("/static/app.css").text
+    assert ".lockup-ai" in client.get("/static/app.css").text
 
 
 def test_the_layout_sizes_to_its_own_frame():
@@ -60,7 +60,8 @@ def test_the_layout_sizes_to_its_own_frame():
     # Window-width rules are left only for the dialog, which lives outside the frame.
     window_rules = re.findall(r"@media \(max-width: \d+px\) \{ (\S+)", css)
     assert set(window_rules) <= {".modal-stats", ".provider-picks"}
-    assert "#5B3DF5" in css   # Orqad violet
+    assert "#1D4ED8" not in css   # not the old blue
+    assert "#5AB8FF" in css.upper() and "#1F6FB2" in css.upper() and "#5B3DF5" in css.upper()   # Orqad AI Reach
 
 
 def test_a_screen_fragment_survives_and_a_token_fragment_does_not():

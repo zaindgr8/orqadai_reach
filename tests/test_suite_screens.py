@@ -9,9 +9,9 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-import orqad_reach.dashboard as dash
-from orqad_reach import agent_policy, deliverability as d, importer
-from orqad_reach.state import StateManager
+import sellbird.dashboard as dash
+from sellbird import agent_policy, deliverability as d, importer
+from sellbird.state import StateManager
 from tests.test_dashboard_signals import client  # noqa: F401  (fixture)
 
 
@@ -266,14 +266,14 @@ def test_reading_a_list_keeps_each_address_once_and_says_what_it_left_out():
     assert [p["email"] for p in people] == ["pat@example.com", "gone@example.net", "dead@example.org"]
     assert people[0] == {"email": "pat@example.com", "first_name": "Pat", "last_name": "Lee", "title": "Owner",
                          "company": "Example Plumbing", "phone": "303-555-0100", "linkedin_url": "",
-                         "industry": ""}
+                         "website": "", "industry": "", "location": ""}
     assert problems == ["Row 4: not an email address."]
     assert importer.read_rows("name,phone\nPat,1\n")[1][0].startswith("No email column")
     assert importer.read_rows("email,name\nkit@example.com,Kit Van Dyke\n")[0][0]["last_name"] == "Van Dyke"
 
 
 def test_an_import_checks_addresses_skips_the_never_email_list_and_emails_nobody(tmp_path):
-    state = StateManager(str(tmp_path / "orqad-reach.db"))
+    state = StateManager(str(tmp_path / "sellbird.db"))
     run(state.init_db())
     run(state.add_suppression("address", "gone@example.net", "bounced", source="handler"))
     people, _ = importer.read_rows(CSV)
@@ -299,7 +299,7 @@ def test_an_import_checks_addresses_skips_the_never_email_list_and_emails_nobody
 
 
 def test_an_unchecked_import_is_all_guesses_which_are_never_sent_to(tmp_path):
-    state = StateManager(str(tmp_path / "orqad-reach.db"))
+    state = StateManager(str(tmp_path / "sellbird.db"))
     run(state.init_db())
     counts = run(importer.import_people(state, [{"email": "kit@example.com", "first_name": "Kit", "last_name": "",
                                                   "title": "", "company": "", "phone": "", "linkedin_url": ""}]))

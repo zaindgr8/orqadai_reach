@@ -9,10 +9,10 @@ By default **every outgoing email waits for your approval.** Orqad Reach is a co
 The dashboard's Outbox is a decisions desk: one email fills the pane, the rest wait in a rail, and you work the queue with `A` approve, `R` reject, `J`/`K` to move. That shape is deliberate — a wall of stacked drafts invites a single approve-all reflex, which is exactly the review the approval ladder exists to force.
 
 ```bash
-orqad-reach outbox                 # review from the terminal
-orqad-reach outbox --approve-all
-orqad-reach sending pause          # kill switch, stops everything mid-flight
-orqad-reach retry-writes           # retry prospects the Writer gave up on after 3 unusable drafts
+sellbird outbox                 # review from the terminal
+sellbird outbox --approve-all
+sellbird sending pause          # kill switch, stops everything mid-flight
+sellbird retry-writes           # retry prospects the Writer gave up on after 3 unusable drafts
 ```
 
 Before anything leaves, a **deterministic pre-send gate** — no model involved — rejects: unrendered merge tags, banned phrases, emails over the length cap, too many links, HTML bodies, non-deliverable addresses, and any mismatch between the recipient and the database record.
@@ -47,7 +47,7 @@ top of the Outbox, and Settings → Sending explains both and switches them.
 **Turning autopilot on.** Approve a batch or two by hand first and read what
 Orqad Reach writes. Then either go to Settings → Sending → *Turn on autopilot…* and
 type `autopilot`, or set `channels.email.require_approval: false` in your config
-(`orqad-reach.local.yaml` if you trained Orqad Reach, otherwise `orqad-reach.yaml`). A running
+(`sellbird.local.yaml` if you trained Orqad Reach, otherwise `sellbird.yaml`). A running
 Orqad Reach picks it up from its next cycle, with no restart.
 
 **Turning it off** is one click (*Turn off autopilot*, on the Outbox or in

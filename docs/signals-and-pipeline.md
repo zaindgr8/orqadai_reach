@@ -7,9 +7,9 @@ This is the part that makes Orqad Reach different from a black box, and it is de
 Orqad Reach knows how to collect **29 signals** about a business. It does not collect any of them until you say so. On first run it *proposes* the catalog; you confirm, skip, or reject each one in the dashboard or from the terminal:
 
 ```bash
-orqad-reach signals                       # review the catalog
-orqad-reach signals --confirm free        # everything that costs nothing (26 of them)
-orqad-reach signals --confirm SERP_RANK   # a paid one, opted into explicitly
+sellbird signals                       # review the catalog
+sellbird signals --confirm free        # everything that costs nothing (26 of them)
+sellbird signals --confirm SERP_RANK   # a paid one, opted into explicitly
 ```
 
 Every signal shows what it is in plain language, **what it costs**, and how many companies already carry it.
@@ -54,9 +54,9 @@ Four stages. Each one runs independently, re-runs safely, and states its cost.
 The only stage that spends money, so it always estimates first and never calls anything until you press go.
 
 ```bash
-orqad-reach discover --providers   # the menu, with real prices
-orqad-reach discover --estimate    # projected spend, then exits
-orqad-reach discover               # go
+sellbird discover --providers   # the menu, with real prices
+sellbird discover --estimate    # projected spend, then exits
+sellbird discover               # go
 ```
 
 | Source | Cost | Free tier | Best for |
@@ -81,7 +81,7 @@ parts:
   | `accelerator` (*Accelerator startups*) | Ones backed by Techstars, 500 Global, Antler, Entrepreneur First, South Park Commons, Neo, AI Grant, a16z speedrun or Plug and Play (two searches per industry; the signal also reads Pioneer) | `ACCELERATOR`, with the program and cohort ("Techstars 2024") |
   | `funding` (*Recently funded*) | Companies announcing their own raise ("we raised", "announces $X Series A") in the last 18 months, news sites and funding databases excluded | `FUNDING_ROUND`: round, amount and date |
 
-  `orqad-reach discover --preset accelerator --provider serper`, or the *Look for*
+  `sellbird discover --preset accelerator --provider serper`, or the *Look for*
   menu on the Discover tab.
 - **The signals:** turn them on in the Signals tab. They read the homepage and
   About page (and for a raise, the page the search found on their own site and
@@ -106,7 +106,7 @@ Orqad Reach never reads ycombinator.com, the accelerators' directories, Crunchba
 PitchBook or LinkedIn, whose terms forbid scraping them; everything comes from
 the companies' own sites and your search provider.
 
-**Looking for companies hiring a role?** `orqad-reach discover --preset hiring
+**Looking for companies hiring a role?** `sellbird discover --preset hiring
 --provider serper` (or *Look for: Companies hiring for your roles*) searches
 your industries for companies whose own careers pages list one of your
 `icp.hiring_signals` roles (else `icp.titles`). Hosted boards and job sites
@@ -149,8 +149,8 @@ A site behind a bot challenge (SiteGround's "sgcaptcha", Cloudflare's "Just a mo
 
 ### 4. VERIFY — can you reach them
 
-Orqad Reach learns each company's **address pattern** and verifies one candidate, rather than brute-forcing name variations. Any address the site publishes can teach it: `nvale@` next to Nora Vale is `{first initial}{last}`, and `j.smith@` is an initial and surname. A lone dotless address no named person owns (`kmorrow@`: Kmorrow, or K. Morrow?) is ambiguous and teaches nothing. An address two named people could own (`jsmith@` when John and Jane Smith both work there) is format evidence only, and Orqad Reach never guesses or verifies an address another named person could own: a verifier would confirm *their* mailbox. It decodes the usual hiding tricks (Cloudflare email protection, a mail link's `data-user`/`data-domain` attributes, `name [at] domain [dot] com`) and never invents an address from ordinary text. A person's own published address is used as is. With no evidence at all, it guesses `first.last@`, or `first@` when something besides the website says the company is small (your ICP's company size, or a local-business listing as its source). A cached guess never stops a real address or a Hunter lookup from replacing it, and Hunter is asked once per domain (a timeout or rate limit doesn't count). Raw SMTP probing is not viable from a laptop — outbound port 25 is usually blocked, and Google Workspace and Microsoft 365 accept everything from an unknown IP.
+Orqad Reach learns each company's **address pattern** and verifies one candidate, rather than brute-forcing name variations. Any address the site publishes can teach it: `nvale@` next to Nora Vale is `{first initial}{last}`, and `j.smith@` is an initial and surname. A lone dotless address no named person owns (`kmorrow@`: Kmorrow, or K. Morrow?) is ambiguous and teaches nothing. An address two named people could own (`jsmith@` when John and Jane Smith both work there) is format evidence only, and Orqad Reach never guesses or verifies an address another named person could own: a verifier would confirm *their* mailbox. It decodes the usual hiding tricks (Cloudflare email protection, a mail link's `data-user`/`data-domain` attributes, `name [at] domain [dot] com`) and never invents an address from ordinary text. A person's own published address is used as is. With no evidence at all, it guesses `first.last@`, or `first@` when something besides the website says the company is small (your ICP's company size, or a local-business listing as its source). A cached guess never stops a real address or a Hunter lookup from replacing it, and Hunter is asked once per domain (a timeout or rate limit doesn't count). To check the candidate, Orqad Reach first asks the company's own mail server, for free and without sending an email. It asks about a made-up address too, and only believes a server that tells the two apart. Microsoft 365 refuses most home connections and many networks block port 25; that says nothing about the address, so a verifier key, if you have one, decides those, and otherwise they stay a guess.
 
 Every address is tagged honestly: `verified` / `risky` (catch-all) / `guess` / `invalid`. **Only deliverable ones are ever sent to.** A guess is never treated as a win.
 
-> Orqad Reach is worth running even if you never let it send. `orqad-reach export` writes a sequencer-ready CSV of everything it found.
+> Orqad Reach is worth running even if you never let it send. `sellbird export` writes a sequencer-ready CSV of everything it found.

@@ -40,7 +40,7 @@ When an agent runs, it calls `brain.load_skills_for_agent("agent_name")` which c
 
 ## Skills for your own coding agent
 
-These are not loaded by Orqad Reach's agents. They are for the agent you drive Orqad Reach with (Claude Code, Codex and others, through `orqad-reach mcp`), which reads them when it does the work they describe:
+These are not loaded by Orqad Reach's agents. They are for the agent you drive Orqad Reach with (Claude Code, Codex and others, through `sellbird mcp`), which reads them when it does the work they describe:
 
 - **`posting_to_social.md`**: how to use the social playbooks. Draft, wait for approval, post only the exact approved text
 - **`social_*.md`**: the playbooks themselves (finished work, customer questions, what we learned, local and seasonal, in their words). Each is switched on in the dashboard before it is used. Add your own with the same four header lines
@@ -48,7 +48,7 @@ These are not loaded by Orqad Reach's agents. They are for the agent you drive O
 
 ## Auto-Generated Skills
 
-These are created by `orqad-reach train <url>` and are specific to your product:
+These are created by `sellbird train <url>` and are specific to your product:
 
 - **`product_knowledge.md`** — Features, benefits, pricing, use cases, pain points, buying triggers
 - **`competitive_intel.md`** — Battle cards for each competitor, differentiation angles, migration paths
@@ -57,4 +57,4 @@ These are created by `orqad-reach train <url>` and are specific to your product:
 
 1. Edit any `.md` file in this directory
 2. Changes take effect on the next heartbeat cycle (no restart needed)
-3. To add a new skill, create the file and add it to the `skill_map` in `orqad_reach/brain.py`
+3. To add a new skill, create the file and add it to the `skill_map` in `sellbird/brain.py`

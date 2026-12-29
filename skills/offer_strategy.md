@@ -105,7 +105,7 @@ During setup or training, Orqad Reach needs to know:
 5. **Who takes the meeting?** (the user, a sales team member, Orqad Reach books and someone else shows up)
 6. **Any qualification before booking?** (company size, budget, specific need)
 
-These answers go into `orqad-reach.yaml` under the product config and inform how Orqad Reach writes emails and handles replies.
+These answers go into `sellbird.yaml` under the product config and inform how Orqad Reach writes emails and handles replies.
 
 ## Offer Timing in the Sequence
 

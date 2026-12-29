@@ -16,7 +16,7 @@ You run Orqad Reach on your own computer. It has no public address and it is not
 Orqad Reach treats an email as a form notification when:
 
 - its sender is listed under `inbound.form_senders` (an address, or a domain for everyone at it), or
-- its sending domain belongs to a form tool Orqad Reach knows (`KNOWN_FORM_SENDERS` in `orqad_reach/form_mail.py`), unless you set `inbound.known_form_tools: false`.
+- its sending domain belongs to a form tool Orqad Reach knows (`KNOWN_FORM_SENDERS` in `sellbird/form_mail.py`), unless you set `inbound.known_form_tools: false`.
 
 A form plugin on your own website usually sends from your own address. List that address:
 
@@ -30,7 +30,7 @@ The submitter's address is read from the email's Reply-To when the tool sets it,
 
 If a known tool's email has nobody's address in it (a receipt, a newsletter), it is not a lead and is ignored. If an email from a sender *you* listed cannot be read, it is kept under Inbound → Leads marked "Read it yourself", so nothing you pointed at Orqad Reach is dropped silently.
 
-**2. Your agent.** With the local MCP server installed (`orqad-reach mcp install`), your agent has three tools:
+**2. Your agent.** With the local MCP server installed (`sellbird mcp install`), your agent has three tools:
 
 | Tool | What it does |
 |---|---|
@@ -43,8 +43,8 @@ The agent cannot approve or send an answer, and cannot set a lead aside.
 **3. By hand.** Inbound → Leads has a short form, and so does the command line:
 
 ```bash
-orqad-reach leads                      # the list
-orqad-reach leads add --email pat@example.com --name "Pat Lee" --message "Can you quote a reroof?"
+sellbird leads                      # the list
+sellbird leads add --email pat@example.com --name "Pat Lee" --message "Can you quote a reroof?"
 ```
 
 Checking Typeform, Tally or Google Forms directly, without the notification email, is not built yet.

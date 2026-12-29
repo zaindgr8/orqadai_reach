@@ -11,8 +11,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from orqad_reach.agents.writer import Writer
-from orqad_reach.models.prospect import Prospect
+from sellbird.agents.writer import Writer
+from sellbird.models.prospect import Prospect
 from tests.test_writer_retry import GOOD, FakeBrain, state, status  # noqa: F401  (state is a fixture)
 
 
@@ -36,7 +36,7 @@ async def add(state, n, score):
 
 
 def test_the_option_defaults_to_zero():
-    from orqad_reach.config import EmailChannelConfig
+    from sellbird.config import EmailChannelConfig
     assert EmailChannelConfig().min_write_score == 0
     assert EmailChannelConfig(min_write_score=60).min_write_score == 60
 

@@ -6,7 +6,7 @@ patching it. It can add:
 - **dashboard routes**: served behind the dashboard's sign-in, after every
   built-in route, so an extension can add paths but never replace one;
 - **tick steps**: async functions run once at the end of each heartbeat cycle;
-- **commands**: `orqad-reach <name>` subcommands. A name the built-in CLI
+- **commands**: `sellbird <name>` subcommands. A name the built-in CLI
   already uses is refused;
 - **send rules**: asked before each email, after Orqad Reach's own checks. A
   rule returns `send_hooks.Hold(reason)` (the email waits for the next
@@ -21,17 +21,17 @@ A plain install has no extensions and behaves exactly as without them.
 
 ## Writing one
 
-Declare an entry point in the `orqad_reach.extensions` group. Its value is a
+Declare an entry point in the `sellbird.extensions` group. Its value is a
 function that takes the registry:
 
 ```toml
 # your package's pyproject.toml
-[project.entry-points."orqad_reach.extensions"]
-myext = "myext.orqad_reach_plugin:install"
+[project.entry-points."sellbird.extensions"]
+myext = "myext.sellbird_plugin:install"
 ```
 
 ```python
-# myext/orqad_reach_plugin.py
+# myext/sellbird_plugin.py
 from fastapi import APIRouter
 
 router = APIRouter()
@@ -52,7 +52,7 @@ def configure(parser):            # add arguments, return the function to run
 
 
 async def warm_enough(check):     # check.item, check.prospect, check.config, check.state
-    from orqad_reach.send_hooks import Hold
+    from sellbird.send_hooks import Hold
     return Hold("still warming") if check.cold and not await is_warm(check) else None
 
 
@@ -83,9 +83,9 @@ def install(registry):
 
 ## Running Orqad Reach for someone else
 
-`orqad_reach.dashboard.build_app(guard=, routers=)` returns a new app that
+`sellbird.dashboard.build_app(guard=, routers=)` returns a new app that
 serves every built-in route, with your routers first and your own sign-in
 middleware in place of the dashboard token. Set `app.state.home` to a
-`orqad_reach.workspace_home.Home`, and each request runs with that home's files
+`sellbird.workspace_home.Home`, and each request runs with that home's files
 and database. Features that only make sense on the user's own computer call
 `require_self_hosted()`, which answers `409` on a hosted home.

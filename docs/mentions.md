@@ -14,7 +14,7 @@ Your agent can go through them for you: sort each one (buyer, complaint, praise,
 
 ## What to watch
 
-**Inbound → Mentions → What is watched**, or `orqad-reach mentions watch "Example Roofing"`. Three kinds of term:
+**Inbound → Mentions → What is watched**, or `sellbird mentions watch "Example Roofing"`. Three kinds of term:
 
 | Kind | Example |
 |---|---|
@@ -38,7 +38,7 @@ On by default: Hacker News, News, Reddit and YouTube. The last two are skipped u
 
 **Two sources work with no account at all: Hacker News and News.** For most local businesses neither is where buyers talk, so expect little until you add a Reddit app or a search key. Both of those are free to start.
 
-**What it does not do.** Orqad Reach does not scrape Instagram, TikTok, X, Facebook, LinkedIn or review sites: their terms forbid it, and a tool on your computer has no licensed feed from them. Web search finds only what a search engine already shows from those places. It does not track how AI assistants describe you; ask your own agent that directly. If you have a source that offers a proper API, adding one is a small function in `orqad_reach/mentions.py` (`_FETCHERS`), and contributions are welcome.
+**What it does not do.** Orqad Reach does not scrape Instagram, TikTok, X, Facebook, LinkedIn or review sites: their terms forbid it, and a tool on your computer has no licensed feed from them. Web search finds only what a search engine already shows from those places. It does not track how AI assistants describe you; ask your own agent that directly. If you have a source that offers a proper API, adding one is a small function in `sellbird/mentions.py` (`_FETCHERS`), and contributions are welcome.
 
 ### Getting the free keys
 
@@ -49,7 +49,7 @@ Type keys into `.env` yourself. Do not paste them into a chat with your agent.
 
 ## When it checks
 
-While `orqad-reach run` is running, every `mentions.check_every_hours` (default 6). Each check is one search per watched term per source, and brings in posts from the last `mentions.lookback_days` (default 7). **Check now** on the set up screen, `orqad-reach mentions check`, or your agent's `mentions_check` runs one at once, at most every 30 minutes. A check your agent starts leaves out any source that spends credits.
+While `sellbird run` is running, every `mentions.check_every_hours` (default 6). Each check is one search per watched term per source, and brings in posts from the last `mentions.lookback_days` (default 7). **Check now** on the set up screen, `sellbird mentions check`, or your agent's `mentions_check` runs one at once, at most every 30 minutes. A check your agent starts leaves out any source that spends credits.
 
 One source failing does not stop the others; the set up screen says which one failed.
 

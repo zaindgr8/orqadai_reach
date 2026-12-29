@@ -7,9 +7,9 @@ import json
 import httpx
 import pytest
 
-from orqad_reach import dashboard_instance
-from orqad_reach.desktop import tray
-from orqad_reach.desktop_cli import cmd_tray
+from sellbird import dashboard_instance
+from sellbird.desktop import tray
+from sellbird.desktop_cli import cmd_tray
 
 
 class FakeDashboard:
@@ -27,12 +27,12 @@ class FakeDashboard:
             return httpx.Response(200, json={"instance": self.instance})
         if request.headers.get("authorization") != f"Bearer {self.token}":
             return httpx.Response(401, json={"error": "unauthorized"})
-        if path == "/api/orqad-reach/status":
+        if path == "/api/sellbird/status":
             return httpx.Response(200, json={"running": self.running, "sending_paused": self.paused})
-        if path == "/api/orqad-reach/start":
+        if path == "/api/sellbird/start":
             self.running = True
             return httpx.Response(200, json={"success": True})
-        if path == "/api/orqad-reach/stop":
+        if path == "/api/sellbird/stop":
             self.running = False
             return httpx.Response(200, json={"success": True})
         if path == "/api/sending/pause":
@@ -48,7 +48,7 @@ class FakeDashboard:
 def setup(tmp_path):
     data = tmp_path / "data"
     data.mkdir()
-    from orqad_reach.dashboard_auth import load_or_create_token
+    from sellbird.dashboard_auth import load_or_create_token
     fake = FakeDashboard(token=load_or_create_token(data / "dashboard-token"))
     opened, launched = [], []
     controller = tray.TrayController(
@@ -84,7 +84,7 @@ def test_it_starts_the_dashboard_and_waits_for_it(setup, monkeypatch):
     c._launcher = lambda argv, log: (launched.append((argv, log)), _publish(data))
     assert c.start_dashboard() == "The dashboard started."
     argv, log = launched[0]
-    assert argv[-4:] == ["orqad_reach", "dashboard", "--port", "5600"] and "-P" in argv
+    assert argv[-4:] == ["sellbird", "dashboard", "--port", "5600"] and "-P" in argv
     assert log == data / tray.START_LOG
     assert c.start_dashboard() == "The dashboard is running."
     assert len(launched) == 1
@@ -196,16 +196,16 @@ def test_the_start_log_is_owner_only(tmp_path, monkeypatch):
     assert os.stat(log).st_mode & 0o777 == 0o600
 
 
-def test_icon_is_the_mark_with_a_state_dot():
+def test_icon_is_the_bird_with_a_state_dot():
     pytest.importorskip("PIL")
-    from orqad_reach.desktop.tray import COLORS, make_icon
+    from sellbird.desktop.tray import COLORS, make_icon
 
-    for dark, mark in ((True, (255, 255, 255)), (False, (29, 29, 31))):
+    for dark, bird in ((True, (255, 255, 255)), (False, (29, 29, 31))):
         image = make_icon("running", dark)
         assert image.size == (64, 64)
         pixels = [image.getpixel((x, y)) for x in range(64) for y in range(64)]
-        # the mark is drawn in the bar's contrasting color
-        assert sum(1 for p in pixels if p[3] > 200 and p[:3] == mark) > 200
+        # the swallow is drawn in the bar's contrasting color, not one flat circle
+        assert sum(1 for p in pixels if p[3] > 200 and p[:3] == bird) > 200
         assert image.getpixel((0, 0))[3] == 0
     for state, hex_ in COLORS.items():
         dot = make_icon(state, True).getpixel((47, 47))
@@ -219,9 +219,9 @@ def test_menubar_icon_is_drawn_at_retina_size():
 
     from PIL import Image
 
-    from orqad_reach.desktop.tray import MENUBAR_PT, menubar_png
+    from sellbird.desktop.tray import MENUBAR_PT, menubar_png
 
     image = Image.open(io.BytesIO(menubar_png("running", True)))
-    # twice the point size, and wider than tall like the mark, not a 22px square
+    # twice the point size, and wider than tall like the bird, not a 22px square
     assert image.size == (MENUBAR_PT[0] * 2, MENUBAR_PT[1] * 2)
     assert image.size[0] > image.size[1]

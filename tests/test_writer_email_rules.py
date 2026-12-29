@@ -15,18 +15,18 @@ import pytest
 import pytest_asyncio
 from pydantic import ValidationError
 
-import orqad_reach.config as config_module
-from orqad_reach.agents.writer import BUILT_IN_FOOTER, Writer
-from orqad_reach.config import (
+import sellbird.config as config_module
+from sellbird.agents.writer import BUILT_IN_FOOTER, Writer
+from sellbird.config import (
     MAX_EMAIL_RULES_CHARS,
     ComplianceConfig,
     EmailRulesError,
     WriterConfig,
     load_email_rules,
 )
-from orqad_reach.models.prospect import Prospect
-from orqad_reach.state import StateManager
-from orqad_reach.untrusted import UNTRUSTED_RULE
+from sellbird.models.prospect import Prospect
+from sellbird.state import StateManager
+from sellbird.untrusted import UNTRUSTED_RULE
 
 RULES = "Open with who you are. Say what the product costs. Link to example.com/join."
 SEQ = [{"step": n, "subject": f"s{n}", "body": f"b{n} {{{{company}}}}", "delay_days": 0 if n == 1 else 3}
@@ -102,7 +102,7 @@ def test_off_by_default_and_blank_means_off():
     assert load_email_rules(SimpleNamespace()) == ""
 
 
-def test_a_relative_path_is_read_from_the_orqad_reach_folder(tmp_path, monkeypatch):
+def test_a_relative_path_is_read_from_the_sellbird_folder(tmp_path, monkeypatch):
     monkeypatch.setattr(config_module, "PROJECT_ROOT", tmp_path)
     (tmp_path / "skills").mkdir()
     (tmp_path / "skills" / "email_rules.md").write_text(f"\n{RULES}\n", encoding="utf-8")
@@ -205,7 +205,7 @@ async def test_with_no_opt_out_line_the_operators_own_sentence_is_written(state)
 
 
 @pytest.mark.asyncio
-async def test_the_postal_address_is_only_mentioned_when_orqad_reach_adds_one(state):
+async def test_the_postal_address_is_only_mentioned_when_sellbird_adds_one(state):
     without = await personal_prompt(state, RULES, compliance=ComplianceConfig())
     with_address = await personal_prompt(
         state, RULES, compliance=ComplianceConfig(postal_address="1 Example St, Springfield"))
@@ -220,7 +220,7 @@ async def test_a_run_with_unusable_rules_writes_nothing(state, tmp_path, caplog)
     await prospect(state)
     brain = RecordingBrain(SEQ)
     w = Writer(brain, state, config(email_rules=str(tmp_path / "gone.md")))
-    with caplog.at_level(logging.WARNING, logger="orqad_reach.writer"):
+    with caplog.at_level(logging.WARNING, logger="sellbird.writer"):
         await w.run()
     assert brain.prompts == []
     assert await state.get_campaigns_by_status("draft") == []
@@ -247,7 +247,7 @@ async def test_rules_never_lift_truthful_subject_lines(state):
 
 @pytest.mark.asyncio
 async def test_unusable_rules_are_noted_for_today_and_cleared_when_fixed(state, tmp_path):
-    from orqad_reach.agents.writer import EMAIL_RULES_PROBLEM_KEY
+    from sellbird.agents.writer import EMAIL_RULES_PROBLEM_KEY
     path = tmp_path / "rules.md"
     await prospect(state)
     w = Writer(RecordingBrain(SEQ), state, config(email_rules=str(path)))
@@ -264,10 +264,10 @@ def test_today_says_the_writer_is_stopped(monkeypatch):
     import tempfile
     from pathlib import Path
     from fastapi.testclient import TestClient
-    import orqad_reach.dashboard as dash
-    from orqad_reach.agents.writer import EMAIL_RULES_PROBLEM_KEY
+    import sellbird.dashboard as dash
+    from sellbird.agents.writer import EMAIL_RULES_PROBLEM_KEY
     with tempfile.TemporaryDirectory() as tmp:
-        db = Path(tmp) / "orqad-reach.db"
+        db = Path(tmp) / "sellbird.db"
         monkeypatch.setattr(dash, "DB_PATH", db)
         dash.token_store.configure(Path(tmp) / "data" / "dashboard-token")
         s = StateManager(str(db))

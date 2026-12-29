@@ -35,7 +35,7 @@ The file replaces the built-in shape for the per-person first email and the 3-em
 
 **`linkedin_outreach.md`** — Connection sequences and rate limits, opening with the risk section it should open with: automating LinkedIn violates their ToS, never use a fake identity, and if someone asks whether this is automated, say yes immediately.
 
-**Generated for your product by `orqad-reach train <url>`:**
+**Generated for your product by `sellbird train <url>`:**
 
 - **`product_knowledge.md`** — what you sell, the benefits, pricing, use cases, the pain you solve, buying triggers
 - **`competitive_intel.md`** — battle cards per competitor, differentiation angles, migration paths
@@ -44,7 +44,7 @@ The file replaces the built-in shape for the per-person first email and the 3-em
 
 ### Which agent gets which
 
-Defined in `orqad_reach/brain.py` — edit the map to change it.
+Defined in `sellbird/brain.py` — edit the map to change it.
 
 | Skill | Scout | Writer | Handler | Sender | LinkedIn |
 |---|:-:|:-:|:-:|:-:|:-:|
@@ -60,7 +60,7 @@ Defined in `orqad_reach/brain.py` — edit the map to change it.
 | `product_knowledge` | ● | ● | ● | ● | ● |
 | `competitive_intel` | | ● | ● | | |
 
-Adding a skill: write the file, add its name to `skill_map` in `orqad_reach/brain.py`. That's the whole process.
+Adding a skill: write the file, add its name to `skill_map` in `sellbird/brain.py`. That's the whole process.
 
 ---
 

@@ -5,9 +5,9 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 
-import orqad_reach.dashboard as dashboard
-import orqad_reach.integrations.gmail as gmail
-from orqad_reach.state import MAYBE_SENT_PREFIX, StateManager
+import sellbird.dashboard as dashboard
+import sellbird.integrations.gmail as gmail
+from sellbird.state import MAYBE_SENT_PREFIX, StateManager
 from tests.test_outbox_native import make_sender, seed_prospect, _now_iso
 from tests.test_gmail_inbox import message
 
@@ -81,8 +81,8 @@ async def test_sender_outbox_and_dashboard_outcome(
         assert item['message_id'] == '<rfc-id@example.invalid>'
         assert item['thread_ref'] == 'thread-id'
     monkeypatch.setattr(dashboard, 'DB_PATH', path)
-    assert (pid in await dashboard._orqad_reach_committed_ids()) == (outcome != 'rejected')
-    assert await dashboard._orqad_reach_sent_to(pid) == (outcome != 'rejected')
+    assert (pid in await dashboard._sellbird_committed_ids()) == (outcome != 'rejected')
+    assert await dashboard._sellbird_sent_to(pid) == (outcome != 'rejected')
     # The provider recovers, but neither a second drain nor a fresh process
     # may silently re-send an already attempted outbox item.
     status, body = 200, '{"id":"recovered"}'
@@ -199,3 +199,13 @@ async def test_metadata_exception_cannot_undo_confirmed_send(monkeypatch):
     assert result.ok and result.message_id == 'confirmed'
     assert result.thread_ref == ''
     assert len(posts) == 1
+
+
+@pytest.mark.asyncio
+async def test_no_token_means_signed_out_and_nothing_sent(monkeypatch):
+    p = transport_provider(monkeypatch, lambda r: pytest.fail('nothing may be sent'))
+    p._token = AsyncMock(return_value=None)
+    p._token_problem = 'Google rejected the saved Gmail sign-in (400).'
+    result = await p.send_email('recipient@example.invalid', 'Synthetic', 'Hello')
+    assert (result.ok, result.signed_out, result.uncertain) == (False, True, False)
+    assert 'rejected' in result.error

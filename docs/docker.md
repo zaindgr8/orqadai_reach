@@ -7,22 +7,22 @@ above on macOS or Windows. On a remote Linux host, reach the dashboard through
 an SSH tunnel rather than exposing its port to the network.
 
 ```bash
-git clone https://github.com/zaindgr8/orqadai_reach.git
-cd orqad-reach
+git clone https://github.com/ethanplusai/sellbird.git
+cd sellbird
 
 # Create the credentials file only if you do not already have one.
 test -e .env || cp .env.example .env
 
 # Run as your Linux user, never root. Set these again when rebuilding.
-export ORQAD_REACH_UID=$(id -u) ORQAD_REACH_GID=$(id -g)
+export SELLBIRD_UID=$(id -u) SELLBIRD_GID=$(id -g)
 
 # Sign in to Claude on the host first; ~/.claude must already exist.
 # The image ships Claude only; Codex is not included.
 docker compose build
-docker compose run --rm orqad-reach setup
+docker compose run --rm sellbird setup
 
 docker compose up -d
-docker compose logs orqad-reach
+docker compose logs sellbird
 # Open the private unlock link printed in the logs.
 ```
 
@@ -33,8 +33,8 @@ configuration saves; do not replace it with individual config-file mounts.
 Orqad Reach loads `.env` directly. Restart the container after editing credentials.
 The checkout and Claude auth directory must be writable by the selected user.
 
-To train later, use `docker compose run --rm orqad-reach train <product-url>`;
-`orqad-reach.local.yaml` is saved directly to the checkout. Back up this file, `.env`,
+To train later, use `docker compose run --rm sellbird train <product-url>`;
+`sellbird.local.yaml` is saved directly to the checkout. Back up this file, `.env`,
 `skills/`, and `data/` before moving installations. The running code also comes
 from the checkout: restart after updating it, and rebuild when dependencies or
 the Dockerfile change. The build context excludes local data and credentials.

@@ -14,7 +14,7 @@ Microsoft 365 or SMTP. Instantly campaigns and replies are never checked.
 
 ## Turning it on
 
-In `orqad-reach.yaml`, or `orqad-reach.local.yaml` if you trained Orqad Reach (that file
+In `sellbird.yaml`, or `sellbird.local.yaml` if you trained Orqad Reach (that file
 wins):
 
 ```yaml
@@ -27,7 +27,7 @@ compliance:
 ```
 
 Quote `prospect_country` (YAML reads an unquoted `NO` as false).
-`orqad-reach setup` asks the same questions.
+`sellbird setup` asks the same questions.
 
 ## What is sent
 
@@ -100,7 +100,7 @@ rejected, or it cannot be reached), new checks wait for a later cycle.
 Valid cached verdicts still apply, using the same recipient-country facts
 as a fresh check. Replies still go out. Address-specific failures postpone
 that email six hours; failures at two distinct domains without a fresh answer
-pause further checks. The Today page and `orqad-reach status` say how many cold
+pause further checks. The Today page and `sellbird status` say how many cold
 emails are waiting and what fixes it. The next answered check clears the
 notice, and so does switching the check off.
 
@@ -113,9 +113,9 @@ notice, and so does switching the check off.
 | Any new key, its first 14 days (counted from its first check) | 100 |
 
 Beyond that a key draws on a prepaid pack, and Orqad Reach shows the checkout
-link when one runs out. `orqad-reach precleared-key` gets a free key for your email
+link when one runs out. `sellbird precleared-key` gets a free key for your email
 address and saves it in `.env` as `PRECLEARED_API_KEY` without showing it;
-`orqad-reach setup` offers the same. Precleared receives that address to make the
+`sellbird setup` offers the same. Precleared receives that address to make the
 key. You can also get one at
 [precleared.dev/get-key](https://precleared.dev/get-key) and add it yourself.
 

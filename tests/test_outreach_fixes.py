@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace
 
-from orqad_reach.agents.sender import Sender
+from sellbird.agents.sender import Sender
 
 
 def _render(text, company):

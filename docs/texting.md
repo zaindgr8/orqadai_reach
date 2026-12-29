@@ -6,7 +6,7 @@ off until you turn it on. The check has no off switch.
 
 ## The consent check
 
-`orqad_reach/consent.py` answers one question: may we contact this number, on
+`sellbird/consent.py` answers one question: may we contact this number, on
 this channel (`sms` or `call`), right now? The answer is no unless all of
 these hold:
 
@@ -47,7 +47,7 @@ TWILIO_FROM_NUMBER=+13035550100
 # TWILIO_MESSAGING_SERVICE_SID=MG...
 ```
 
-Then in `orqad-reach.yaml` (or `orqad-reach.local.yaml`):
+Then in `sellbird.yaml` (or `sellbird.local.yaml`):
 
 ```yaml
 texting:

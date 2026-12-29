@@ -6,7 +6,7 @@ Every other autonomous sales agent bills you per token. That is the whole reason
 
 Orqad Reach uses the subscription-backed CLI for the provider you choose: `claude` for Claude Code, or an isolated `codex app-server` for Codex. Both return text with model tools disabled. Orqad Reach handles the prospecting and mail operations itself.
 
-Claude calls run with none of your own Claude Code setup: no `CLAUDE.md` (yours, the project's or any parent folder's), no hooks, skills, plugins, MCP servers or settings files, no tools, in an empty temporary folder, and nothing saved to your Claude transcripts. Your login (subscription or `claude setup-token`) and any admin-managed policy still apply. This needs a Claude CLI with `--safe-mode`; with an older one Orqad Reach pauses instead of sending prompts unisolated and says to run `claude update`. To check this offline against your installed CLI, with no credentials or network: `ORQAD_REACH_CLAUDE_CLI_TESTS=1 pytest tests/test_claude_cli_isolation.py`.
+Claude calls run with none of your own Claude Code setup: no `CLAUDE.md` (yours, the project's or any parent folder's), no hooks, skills, plugins, MCP servers or settings files, no tools, in an empty temporary folder, and nothing saved to your Claude transcripts. Your login (subscription or `claude setup-token`) and any admin-managed policy still apply. This needs a Claude CLI with `--safe-mode`; with an older one Orqad Reach pauses instead of sending prompts unisolated and says to run `claude update`. To check this offline against your installed CLI, with no credentials or network: `SELLBIRD_CLAUDE_CLI_TESTS=1 pytest tests/test_claude_cli_isolation.py`.
 
 Your selected subscription covers model calls, subject to its usage limits. That lets Orqad Reach use its skills library for personalization and reply handling without a separate model API bill.
 
@@ -51,7 +51,7 @@ Profiling and outbox draining ride along on **every** cycle regardless, because 
 ## Project structure
 
 ```
-orqad_reach/
+sellbird/
 ├── main.py              # heartbeat loop
 ├── brain.py             # Claude/Codex provider selection + skills + usage
 ├── claude_runtime.py    # Isolated Claude CLI calls (safe mode, no tools, clean dir)
