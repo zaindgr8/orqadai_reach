@@ -19,6 +19,7 @@ import stat
 import subprocess
 import sys
 import threading
+from unittest.mock import AsyncMock
 import time
 from pathlib import Path
 
@@ -85,6 +86,10 @@ def _protected_requests():
         # card's own origin, by design; it can only switch an open tab's page.
         # Its refusals (bad origin, pass, page, rate) are in test_navigate.
         if route.path == auth.CARD_NAV_PATH:
+            continue
+        # The sign-in form: whether it's on, and swapping the email and
+        # password from .env for the token. Its refusals are tested below.
+        if route.path in (auth.LOGIN_PATH, "/api/login/config"):
             continue
         path = re.sub(r"\{[^}]+\}", "x", route.path)
         for method in sorted(route.methods - {"HEAD"}):
@@ -881,3 +886,41 @@ def test_app_js_only_talks_to_the_api_through_authfetch():
     assert "localStorage.setItem('sellbird-dashboard" not in app
     html = (WEB / "index.html").read_text(encoding="utf-8")
     assert "downloadCsv('/api/export/prospects.csv'" in html
+
+
+# ── email and password sign-in ───────────────────────────────────────
+
+@pytest.fixture
+def login(env, monkeypatch):
+    monkeypatch.setattr(dash, "_login_credentials", lambda: ("pat@example.com", "s3cret-example"))
+    monkeypatch.setattr(dash.asyncio, "sleep", AsyncMock())
+    dash._login_failures.clear()
+    yield
+    dash._login_failures.clear()
+
+
+def test_login_swaps_the_right_password_for_the_token(anon, env, login):
+    assert anon.get("/api/login/config").json() == {"enabled": True}
+    r = anon.post(auth.LOGIN_PATH, json={"email": "PAT@example.com", "password": "s3cret-example"})
+    assert r.status_code == 200 and r.json()["token"] == env["token"]
+
+
+def test_login_refuses_a_wrong_password_and_then_slows_down(anon, login):
+    for _ in range(5):
+        r = anon.post(auth.LOGIN_PATH, json={"email": "pat@example.com", "password": "nope"})
+        assert r.status_code == 401 and "token" not in r.json()
+    r = anon.post(auth.LOGIN_PATH, json={"email": "pat@example.com", "password": "s3cret-example"})
+    assert r.status_code == 429
+
+
+def test_login_refuses_another_site(anon, login):
+    r = anon.post(auth.LOGIN_PATH, json={"email": "pat@example.com", "password": "s3cret-example"},
+                  headers=CROSS_SITE)
+    assert r.status_code == 403
+
+
+def test_login_is_off_without_credentials(anon, env, monkeypatch):
+    monkeypatch.setattr(dash, "_login_credentials", lambda: ("", ""))
+    assert anon.get("/api/login/config").json() == {"enabled": False}
+    r = anon.post(auth.LOGIN_PATH, json={"email": "a@example.com", "password": "x"})
+    assert r.status_code == 404

@@ -27,7 +27,7 @@ from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 
-logger = logging.getLogger("sellbird.send_hooks")
+logger = logging.getLogger("orqad_reach.send_hooks")
 
 
 @dataclass(frozen=True)
@@ -101,7 +101,7 @@ def extra_headers(hooks: dict[str, HeaderHook], item: dict) -> list[tuple[str, s
         for header, value in hook(item) or ():
             header, value = str(header), str(value)
             if not _HEADER_NAME.match(header) or header.lower() in RESERVED_HEADERS:
-                raise SendHookError(f"{name} added a header Sellbird can't send: {header!r}")
+                raise SendHookError(f"{name} added a header Orqad Reach can't send: {header!r}")
             if "\r" in value or "\n" in value:
                 raise SendHookError(f"{name} added a header value with a line break: {header}")
             out.append((header, value))

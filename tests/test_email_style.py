@@ -267,3 +267,27 @@ def test_training_suggests_offers_and_never_picks_or_replaces_yours():
     empty = merge_trained_config(learned, {"persona": {"company": "C", "email": "a@c.com"},
                                            "product": {"name": "P", "offer": {"entry": ""}}})
     assert empty["product"]["offer"]["entry"] == ""
+
+
+# ── the full-name sign-off ──
+
+def test_full_sign_off_swaps_the_first_name_for_name_and_title():
+    from sellbird.email_style import with_full_sign_off
+    body = "Who runs ops?\n\nAlex"
+    assert with_full_sign_off(body, "Alex Kim", "Founder", "Acme") == \
+        "Who runs ops?\n\nAlex Kim\nFounder, Acme"
+    # Nothing to swap: a body that doesn't end in the first name, or a one-word name.
+    assert with_full_sign_off("Who runs ops?", "Alex Kim", "Founder", "Acme") == "Who runs ops?"
+    assert with_full_sign_off(body, "Alex", "Founder", "Acme") == body
+    assert with_full_sign_off(body, "Alex Kim", "", "Your Company") == "Who runs ops?\n\nAlex Kim"
+
+
+def test_full_sign_off_is_off_unless_asked_for():
+    from types import SimpleNamespace
+    from sellbird.config import SignatureConfig
+    from sellbird.email_style import full_sign_off
+    def cfg(**kw):
+        return SimpleNamespace(persona=SimpleNamespace(name="Alex Kim", role="Founder", company="Acme"),
+                               channels=SimpleNamespace(email=SimpleNamespace(signature=SignatureConfig(**kw))))
+    assert full_sign_off(cfg(), "Hi\n\nAlex") == "Hi\n\nAlex"
+    assert full_sign_off(cfg(sign_off="full"), "Hi\n\nAlex") == "Hi\n\nAlex Kim\nFounder, Acme"

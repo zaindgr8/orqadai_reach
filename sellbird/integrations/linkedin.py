@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Optional
 from urllib.parse import quote_plus
 
-logger = logging.getLogger("sellbird.linkedin")
+logger = logging.getLogger("orqad_reach.linkedin")
 
 from sellbird.paths import PROJECT_ROOT
 

@@ -1,7 +1,7 @@
-"""The company register: every company Sellbird has found, one row each.
+"""The company register: every company Orqad Reach has found, one row each.
 
 Built on read from the database, so nothing is lost and it is always current:
-where the company came from, why it fits, what Sellbird has done about it, and
+where the company came from, why it fits, what Orqad Reach has done about it, and
 — when nothing was sent — why not. Companies with no contact found stay in
 the register for people to follow up another way.
 """
@@ -39,7 +39,8 @@ def _contacts(prospects: list[dict]) -> str:
 
 def company_status(company: dict, prospects: list[dict], outbox: list[dict],
                    observations: list[dict], dnc: list[str],
-                   send_to_risky: bool = False) -> tuple[str, str]:
+                   send_to_risky: bool = False,
+                   send_to_guess: bool = False) -> tuple[str, str]:
     """(status, why) for one company. ``why`` says why nothing went out, or
     what happens next. ``send_to_risky`` is channels.email.send_to_risky."""
     domain = (company.get("domain") or "").lower()
@@ -72,14 +73,17 @@ def company_status(company: dict, prospects: list[dict], outbox: list[dict],
         return "Queued", "Staged for a campaign"
     if any(p.get("status") == "write_failed" for p in prospects) and \
             not any(p.get("status") in LIVE for p in prospects):
-        return "Not contacted", ("Sellbird couldn't write a draft after several tries; "
+        return "Not contacted", ("Orqad Reach couldn't write a draft after several tries; "
                                  "see the log, and fix the cause to retry")
     live = [p for p in prospects if p.get("status") in LIVE]
     statuses = {(p.get("email_status") or "") for p in live}
     has_form = any(o.get("signal_code") == "CONTACT_FORM_URL" for o in observations)
     form = " Contact form available." if has_form else ""
     if "verified" in statuses or (send_to_risky and "risky" in statuses):
-        return "Ready", "Deliverable email found; Sellbird will write to it on a coming cycle"
+        return "Ready", "Deliverable email found; Orqad Reach will write to it on a coming cycle"
+    if send_to_guess and any((p.get("email_status") or "guess") == "guess" and p.get("email")
+                             for p in live):
+        return "Ready", "Unconfirmed email found, which your settings allow writing to"
     if "risky" in statuses:
         return "Not contacted", ("Only a risky (catch-all) email, which your rules don't send to. "
                                  "Try phone, LinkedIn or the cold-email domain later." + form)
@@ -94,7 +98,7 @@ def company_status(company: dict, prospects: list[dict], outbox: list[dict],
     if company.get("prospects_checked_at"):
         return "Not contacted", "Website read, but no named person or usable email on it." + form
     if company.get("profile_checked_at"):
-        return "Not processed yet", "Website read; Sellbird hasn't looked for contacts here yet." + form
+        return "Not processed yet", "Website read; Orqad Reach hasn't looked for contacts here yet." + form
     return "Not processed yet", "Found by search; website not read yet"
 
 
@@ -125,12 +129,14 @@ async def build_register(query_db, config, company_id: str | None = None) -> lis
     dnc = _do_not_contact(config)
     channels = getattr(config, "channels", None)
     send_to_risky = bool(getattr(getattr(channels, "email", None), "send_to_risky", False))
+    send_to_guess = bool(getattr(getattr(channels, "email", None), "send_to_guess", False))
     rows = []
     for c in companies:
         cid = c["id"]
         ps, obs = by_p.get(cid, []), by_obs.get(cid, [])
         fit, reasons = company_fit(c, ps, obs, config, dnc)
-        status, why = company_status(c, ps, by_o.get(cid, []), obs, dnc, send_to_risky)
+        status, why = company_status(c, ps, by_o.get(cid, []), obs, dnc,
+                                     send_to_risky, send_to_guess)
         sector, area = c.get("industry") or "", c.get("location") or ""
         found = f"Found via {c['source']}" if c.get("source") else ""
         rows.append({
@@ -160,7 +166,7 @@ async def build_register(query_db, config, company_id: str | None = None) -> lis
 
 def _do_not_contact(config) -> list[str]:
     """The do-not-contact list as the config file says it is now, as the
-    sender reads it, so an entry added while Sellbird runs shows at once."""
+    sender reads it, so an entry added while Orqad Reach runs shows at once."""
     compliance = getattr(config, "compliance", None)
     if isinstance(compliance, ComplianceConfig):
         try:

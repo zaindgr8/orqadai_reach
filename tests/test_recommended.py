@@ -87,7 +87,12 @@ def test_claude_md_tells_the_agent_how_to_recommend():
     assert "one service per job" in text
 
 
-def test_today_suggests_how_to_find_people_and_never_blocks(client):  # noqa: F811
+def test_today_suggests_how_to_find_people_and_never_blocks(client, monkeypatch):  # noqa: F811
+    # This machine's own .env mustn't decide whether a paid source is set.
+    import sellbird.dashboard as dash
+    monkeypatch.setattr(dash, "_read_env_file", lambda: {})
+    for key in ("DATAFORSEO_LOGIN", "DATAFORSEO_PASSWORD", "HUNTER_API_KEY"):
+        monkeypatch.delenv(key, raising=False)
     setup = client.get("/api/setup-status").json()
     step = next(c for c in setup["checks"] if c["id"] == "find_sources")
     assert step["required"] is False and step["shown"] is True and step["done"] is False

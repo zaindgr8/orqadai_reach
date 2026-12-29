@@ -1,4 +1,4 @@
-"""SQLite state manager. All of Sellbird's memory lives here.
+"""SQLite state manager. All of Orqad Reach's memory lives here.
 
 Concurrency: the DB runs in WAL mode (set persistently at init) so the
 dashboard can read while the agent writes. Every connection gets a busy
@@ -9,6 +9,7 @@ list tracked with SQLite's ``PRAGMA user_version`` so existing user DBs
 upgrade cleanly in place.
 """
 
+import asyncio
 import json
 import uuid
 from collections.abc import Awaitable, Callable
@@ -42,7 +43,7 @@ WRITABLE_EMAIL_STATUSES = ("verified", "risky")
 MANUAL_SEND_KEY = "manual_send:"
 # Outbox cancel reason for mail the user sent by hand instead; undo restores it.
 HAND_SENT_REASON = "sent_by_hand"
-# Set when you undo someone's opt-out: Sellbird's first reply to them after
+# Set when you undo someone's opt-out: Orqad Reach's first reply to them after
 # that waits for your approval, even on autopilot. Cleared once it has.
 REVIEW_NEXT_REPLY_KEY = "review_next_reply:"
 # Outbox error prefix for an email autopilot held for a human (gate.
@@ -54,6 +55,8 @@ SENDS_HELD_KEY = "sends_held"
 # Outbox error on a sequence email cancelled because someone else at the
 # company replied: one answer from a company stops the cold email to all of it.
 COLLEAGUE_REPLIED = "a colleague replied"
+# Why an approved email was cancelled from the dashboard.
+CANCELLED_BY_YOU = "you cancelled it"
 # Why queued emails were cancelled when a meeting was booked.
 MEETING_BOOKED = "meeting booked"
 # Setting set (to their name) when someone's reply stops their company.
@@ -117,11 +120,11 @@ UNKNOWN_HOLD_PREFIX = "Precleared couldn't settle this address; trying again aft
 # Both notes mean "moved back by the check", and are cleared the same way.
 MOVED_BACK_PREFIXES = (RECHECK_PREFIX, UNKNOWN_HOLD_PREFIX)
 # Outbox errors starting with this: the send was cut off and the email may
-# have reached them. Never retried, and counted as Sellbird's mail, so the
+# have reached them. Never retried, and counted as Orqad Reach's mail, so the
 # dashboard never offers a second one by hand.
 MAYBE_SENT_PREFIX = "may have gone out: "
 STALE_SENDING_ERROR = (
-    MAYBE_SENT_PREFIX + "Sellbird stopped in the middle of sending it; check "
+    MAYBE_SENT_PREFIX + "Orqad Reach stopped in the middle of sending it; check "
     "your Sent folder before emailing them again"
 )
 # A claimed email still not finished after this long was cut off mid-send (a
@@ -395,7 +398,7 @@ MIGRATIONS: list[str] = [
     -- The governed vocabulary. A collector may only emit a code that exists
     -- here (enforced by the observations FK), so a typo fails loudly instead
     -- of quietly inventing a junk signal. `status` is the user-confirmation
-    -- gate: Sellbird PROPOSES signals, the user confirms which ones to
+    -- gate: Orqad Reach PROPOSES signals, the user confirms which ones to
     -- prospect against, and only confirmed signals get collected.
     CREATE TABLE IF NOT EXISTS signal_codes (
         code TEXT PRIMARY KEY,
@@ -525,7 +528,7 @@ MIGRATIONS: list[str] = [
     """,
     # ── v14: each recipient's time zone, for the send window ──
     """
-    -- An IANA name such as 'Europe/Oslo', worked out once from what Sellbird
+    -- An IANA name such as 'Europe/Oslo', worked out once from what Orqad Reach
     -- knows about the recipient. Empty until then.
     ALTER TABLE prospects ADD COLUMN timezone TEXT DEFAULT '';
     """,
@@ -534,7 +537,7 @@ MIGRATIONS: list[str] = [
     # opt-outs, bounces, complaints, and what the user (or their agent)
     # adds. A suppressed domain covers its subdomains. Only the user removes
     # one. compliance.do_not_contact in sellbird.yaml is the hand-kept list;
-    # this is the one Sellbird keeps itself.
+    # this is the one Orqad Reach keeps itself.
     """
     CREATE TABLE IF NOT EXISTS suppressions (id TEXT PRIMARY KEY, kind TEXT NOT NULL,
       value TEXT NOT NULL, reason TEXT DEFAULT 'manual', source TEXT DEFAULT '',
@@ -651,7 +654,7 @@ MIGRATIONS: list[str] = [
     # mention_watches is what to look for: your name, a competitor, or a
     # question buyers ask. One your agent proposes stays off until you turn
     # it on. mentions is what a check found, one row per address, with the
-    # reply drafted for it (Sellbird never posts) and what you did about it.
+    # reply drafted for it (Orqad Reach never posts) and what you did about it.
     """
     CREATE TABLE IF NOT EXISTS mention_watches (id TEXT PRIMARY KEY, term TEXT NOT NULL,
       kind TEXT DEFAULT 'brand', active INTEGER DEFAULT 1, added_by TEXT DEFAULT 'you',
@@ -669,7 +672,7 @@ MIGRATIONS: list[str] = [
     # ── v23: social playbooks and post drafts ──
     # A playbook is a markdown file; social_playbooks only remembers which
     # ones you switched on. social_posts holds every drafted post. One waits
-    # as pending_review until you approve it; Sellbird posts nothing itself.
+    # as pending_review until you approve it; Orqad Reach posts nothing itself.
     """
     CREATE TABLE IF NOT EXISTS social_playbooks (key TEXT PRIMARY KEY, active INTEGER DEFAULT 0,
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
@@ -714,6 +717,23 @@ _CONVERSATION_COLUMNS = frozenset({
 })
 
 
+@asynccontextmanager
+async def _migration_lock(db_path: str):
+    """Hold <database>.lock, across tasks and processes, waiting up to a minute."""
+    from sellbird.pidfile import _try_lock, _unlock
+    with open(f"{db_path}.lock", "a+", encoding="utf-8") as handle:
+        for _ in range(1200):
+            if _try_lock(handle):
+                break
+            await asyncio.sleep(0.05)
+        else:
+            raise RuntimeError(f"Another process is still upgrading {db_path}.")
+        try:
+            yield
+        finally:
+            _unlock(handle)
+
+
 class StateManager:
     def __init__(self, db_path: str | None = None):
         if not db_path:
@@ -745,17 +765,30 @@ class StateManager:
         async with self._connect() as db:
             # WAL is persistent in the DB file: readers (dashboard) never
             # block the writer (agent) and vice versa.
-            await db.execute("PRAGMA journal_mode=WAL")
+            # Switching a new file to it doesn't wait for other connections
+            # (SQLite answers "locked" at once), so only one does it.
+            async with db.execute("PRAGMA journal_mode") as cursor:
+                mode = (await cursor.fetchone())[0]
+            if mode != "wal":
+                async with _migration_lock(self.db_path):
+                    await db.execute("PRAGMA journal_mode=WAL")
             await db.execute("PRAGMA synchronous=NORMAL")
 
-            async with db.execute("PRAGMA user_version") as cursor:
-                (version,) = await cursor.fetchone()
+            async def version() -> int:
+                async with db.execute("PRAGMA user_version") as cursor:
+                    return (await cursor.fetchone())[0]
 
-            for target, script in enumerate(MIGRATIONS, start=1):
-                if version < target:
-                    await db.executescript(script)
-                    await db.execute(f"PRAGMA user_version = {target}")
-                    await db.commit()
+            if await version() >= len(MIGRATIONS):
+                return
+            # One at a time: a new workspace's first page asks for several
+            # things at once, and the engine may be starting too.
+            async with _migration_lock(self.db_path):
+                current = await version()
+                for target, script in enumerate(MIGRATIONS, start=1):
+                    if current < target:
+                        await db.executescript(script)
+                        await db.execute(f"PRAGMA user_version = {target}")
+                        await db.commit()
 
     # ── Companies ──
 
@@ -1021,7 +1054,7 @@ class StateManager:
             await db.commit()
 
     async def update_prospect_status(self, prospect_id: str, status: str):
-        # An opt-out is permanent: nothing Sellbird does later (a reply, a
+        # An opt-out is permanent: nothing Orqad Reach does later (a reply, a
         # send, a retry) may move someone off it and back into outreach.
         async with self._connect() as db:
             await db.execute(
@@ -1188,7 +1221,7 @@ class StateManager:
                 return (await cursor.fetchone())[0]
 
     async def count_leads_needing_you(self) -> int:
-        """Leads nobody has answered or set aside: no draft, or one Sellbird could not read."""
+        """Leads nobody has answered or set aside: no draft, or one Orqad Reach could not read."""
         async with self._connect() as db:
             async with db.execute(
                     "SELECT COUNT(*) FROM leads WHERE status IN ('new', 'unreadable') "
@@ -1520,7 +1553,7 @@ class StateManager:
         """Move one person to ``stage``. Returns the change, or None when
         nothing changed.
 
-        Sellbird's own moves (``manual`` False) only go forward and never
+        Orqad Reach's own moves (``manual`` False) only go forward and never
         leave "won" or "lost"; a person, or their agent, may set any stage."""
         stage = deals.clean_stage(stage)
         if not stage:
@@ -1741,9 +1774,9 @@ class StateManager:
     async def undo_opt_out(self, prospect_id: str, details: dict | None = None) -> bool:
         """A human's undo of an opt-out: the one way off 'opted_out'.
 
-        They go to 'replied', not back into the sequence: Sellbird sends
+        They go to 'replied', not back into the sequence: Orqad Reach sends
         nothing new on its own (the sender never stages 'replied'), and what
-        the opt-out cancelled stays cancelled. Sellbird's first reply to them
+        the opt-out cancelled stays cancelled. Orqad Reach's first reply to them
         after this waits for approval even on autopilot (REVIEW_NEXT_REPLY_KEY).
         The status, that flag, lifting their opt-out suppression and the
         opt_out_undone log entry are one write (a bounce or a suppression the
@@ -1840,6 +1873,26 @@ class StateManager:
                 ),
             )
             await db.commit()
+
+    async def guesses_to_recheck(self, industries: list[str], min_score: int = 0,
+                                 limit: int = 40) -> list[dict]:
+        """People not written to yet whose address no verifier could settle,
+        best first, each at most about once a day."""
+        wanted = [i.strip().lower() for i in industries or [] if i.strip()]
+        # Your own list is always wanted, whatever trade or score it has.
+        in_target = (f"AND (source = 'import' OR lower(industry) IN ({','.join('?' * len(wanted))}))"
+                     if wanted else "")
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(
+                f"""SELECT id, email FROM prospects
+                    WHERE status = 'new' AND email_status = 'guess' AND email != ''
+                      AND (score >= ? OR source = 'import') {in_target}
+                      AND datetime(updated_at) < datetime('now', '-20 hours')
+                    ORDER BY score DESC LIMIT ?""",
+                (int(min_score), *wanted, int(limit)),
+            ) as cursor:
+                return [dict(r) for r in await cursor.fetchall()]
 
     # ── Email pattern cache (per-domain) ──
 
@@ -1986,7 +2039,7 @@ class StateManager:
                 return [dict(r) for r in await cursor.fetchall()]
 
     async def get_texts_for_prospect(self, prospect_id: str, limit: int = 50) -> list[str]:
-        """Everything Sellbird wrote for this person, which a reply may quote
+        """Everything Orqad Reach wrote for this person, which a reply may quote
         back: their Outbox emails (a sent one with its footer, whatever it
         said then) and the templates of campaigns they're in (Instantly and
         hand sends never pass through the Outbox; merge tags unfilled)."""
@@ -2084,7 +2137,7 @@ class StateManager:
 
     _OUTBOX_COLUMNS = frozenset({
         "status", "error", "message_id", "thread_ref", "sent_at",
-        "subject", "body", "send_at", "provider", "mailbox_id",
+        "subject", "body", "send_at", "provider", "mailbox_id", "prospect_id",
     })
 
     async def update_outbox_item(self, item_id: str, **kwargs):
@@ -2120,7 +2173,7 @@ class StateManager:
     async def fail_stale_sending_outbox(
         self, older_than: timedelta = STALE_SENDING_AFTER
     ) -> int:
-        """Items claimed long ago and never finished (Sellbird stopped mid-send).
+        """Items claimed long ago and never finished (Orqad Reach stopped mid-send).
 
         Whether they went out is unknown, so they are never retried: they
         become failed with a note to check the Sent folder.
@@ -2203,6 +2256,28 @@ class StateManager:
             await db.commit()
             return cursor.rowcount
 
+    async def cancel_approved_email(self, item_id: str) -> int:
+        """Cancel one approved email, and the follow-ups after it in the same
+        sequence, which would never go out without it. Mail already on its
+        way or sent is left alone. Returns rows changed (0 when too late)."""
+        now = _utcnow().isoformat()
+        async with self._connect() as db:
+            cursor = await db.execute(
+                "UPDATE outbox SET status = 'cancelled', error = ?, updated_at = ? "
+                "WHERE id = ? AND status = 'approved'", (CANCELLED_BY_YOU, now, item_id))
+            changed = cursor.rowcount
+            if changed:
+                cursor = await db.execute(
+                    "UPDATE outbox SET status = 'cancelled', error = ?, updated_at = ? "
+                    "WHERE status IN ('pending_review', 'approved') AND kind = 'sequence' "
+                    "AND EXISTS (SELECT 1 FROM outbox o WHERE o.id = ? AND o.kind = 'sequence' "
+                    "AND o.prospect_id = outbox.prospect_id "
+                    "AND COALESCE(o.campaign_id, '') = COALESCE(outbox.campaign_id, '') "
+                    "AND outbox.step > o.step)", (CANCELLED_BY_YOU, now, item_id))
+                changed += cursor.rowcount
+            await db.commit()
+            return changed
+
     async def approve_outbox(self, item_id: str | None = None) -> int:
         """Approve one pending item, or ALL pending when item_id is None.
 
@@ -2231,7 +2306,7 @@ class StateManager:
     async def note_sends_held(self, reason: str):
         """The heartbeat held sending this cycle. Keeps when it started."""
         now = _utcnow().isoformat()
-        # A hold that went stale (Sellbird stopped) doesn't date a new one.
+        # A hold that went stale (Orqad Reach stopped) doesn't date a new one.
         since = ((await self.current_sends_held()) or {}).get("since") or now
         await self.set_setting(SENDS_HELD_KEY, json.dumps(
             {"since": since, "last_seen": now, "reason": str(reason)[:500]}))
@@ -2241,7 +2316,7 @@ class StateManager:
             await self.delete_setting(SENDS_HELD_KEY)
 
     async def current_sends_held(self, max_age_hours: float = 12) -> dict | None:
-        """The hold, unless Sellbird hasn't seen it for ``max_age_hours`` (it
+        """The hold, unless Orqad Reach hasn't seen it for ``max_age_hours`` (it
         stopped, or the hold lifted without a cycle saying so)."""
         try:
             hold = json.loads(await self.get_setting(SENDS_HELD_KEY) or "null")
@@ -2255,7 +2330,7 @@ class StateManager:
     async def requeue_autopilot_approved(self) -> int:
         """Autopilot was turned off: everything it approved that hasn't gone
         out waits for you instead, and so does what was approved before
-        Sellbird recorded who approved ('earlier'; it can't tell). Yours stays
+        Orqad Reach recorded who approved ('earlier'; it can't tell). Yours stays
         approved. Returns how many."""
         async with self._connect() as db:
             cursor = await db.execute(
@@ -2291,7 +2366,7 @@ class StateManager:
 
     async def stop_company(self, prospect_id: str) -> int:
         """Someone replied: mark their company as answered and cancel the
-        sequence emails queued for everyone else there. Replies Sellbird owes
+        sequence emails queued for everyone else there. Replies Orqad Reach owes
         a colleague who wrote in themselves are not touched."""
         async with self._connect() as db:
             db.row_factory = aiosqlite.Row
@@ -2540,7 +2615,7 @@ class StateManager:
 
     async def set_signal_status(self, code: str, status: str) -> bool:
         """Confirm / reject a proposed signal. Only confirmed signals are
-        collected — Sellbird proposes, the user decides."""
+        collected — Orqad Reach proposes, the user decides."""
         if status not in ("proposed", "confirmed", "rejected"):
             raise ValueError(f"invalid signal status: {status}")
         async with self._connect() as db:
@@ -2935,9 +3010,13 @@ class StateManager:
             await db.commit()
 
     async def companies_needing_prospects(
-        self, limit: int = 10, stale_days: int = 14
+        self, limit: int = 10, stale_days: int = 14,
+        industries: list[str] | None = None,
     ) -> list[dict]:
         """Companies with a domain, zero prospects, and no recent check.
+
+        ``industries`` keeps the pass to the trades targeted now, so companies
+        left over from an earlier target don't use up lookups.
 
         `sellbird discover` (and other company-only sources) can add companies
         without ever finding a named contact at them. This is what lets a
@@ -2950,20 +3029,24 @@ class StateManager:
         cycle — a company a team page didn't exist for last time is worth
         another look after ``stale_days``, not a permanent skip.
         """
+        wanted = [i.strip().lower() for i in industries or [] if i.strip()]
+        in_target = (f"AND (c.source = 'import' OR lower(c.industry) IN ({','.join('?' * len(wanted))}))"
+                     if wanted else "")
         async with self._connect() as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(
-                """SELECT c.id, c.name, c.domain, c.industry
+                f"""SELECT c.id, c.name, c.domain, c.industry
                    FROM companies c
                    LEFT JOIN prospects p ON p.company_id = c.id
                    WHERE c.domain != ''
                      AND (c.prospects_checked_at IS NULL
                           OR c.prospects_checked_at < datetime('now', ?))
+                     {in_target}
                    GROUP BY c.id
                    HAVING COUNT(p.id) = 0
                    ORDER BY c.prospects_checked_at IS NOT NULL, c.prospects_checked_at
                    LIMIT ?""",
-                (f"-{int(stale_days)} days", int(limit)),
+                (f"-{int(stale_days)} days", *wanted, int(limit)),
             ) as cursor:
                 return [dict(r) for r in await cursor.fetchall()]
 
@@ -3034,7 +3117,7 @@ class StateManager:
     FOOTER_HISTORY_KEY = "compliance_footer_history"
 
     async def remember_footer_lines(self, lines) -> None:
-        """Keep every footer line Sellbird has sent under a cold email, so a
+        """Keep every footer line Orqad Reach has sent under a cold email, so a
         reply quoting an old one (since reworded) is still known as ours."""
         lines = [l.strip() for l in lines if l and l.strip()]
         if not lines:
@@ -3142,30 +3225,65 @@ class StateManager:
                         return True
         return False
 
+    # False when catch-all addresses are never sent to (send_to_risky off on a
+    # native inbox): writing for them would spend drafts on email that's refused.
+    write_to_risky: bool = True
+    # True when addresses nothing could confirm are sent to as well
+    # (send_to_guess): your uploads, and people in these industries. Someone
+    # found for a trade you no longer target is left alone.
+    write_to_guess: bool = False
+    target_industries: tuple[str, ...] = ()
+
+    def set_reach(self, config, native: bool = True) -> None:
+        from sellbird.config import sendable_statuses
+        allowed = sendable_statuses(config.channels.email)
+        self.write_to_risky = not native or "risky" in allowed
+        self.write_to_guess = "guess" in allowed
+        industries = getattr(getattr(config, "icp", None), "industries", None) or []
+        self.target_industries = tuple(i.strip().lower() for i in industries if i.strip())
+
+    def writable_statuses(self) -> tuple[str, ...]:
+        return ((WRITABLE_EMAIL_STATUSES if self.write_to_risky else ("verified",))
+                + (("guess",) if self.write_to_guess else ()))
+
+    def can_write_to(self, prospect) -> bool:
+        """Whether the Writer may draft for this person's address."""
+        status = prospect.email_status or "guess"
+        if status not in self.writable_statuses():
+            return False
+        return (status != "guess" or prospect.source == "import"
+                or (prospect.industry or "").strip().lower() in self.target_industries)
+
     async def count_writable_prospects(self) -> int:
-        """New prospects the Writer can draft for (a deliverable email)."""
-        marks = ",".join("?" for _ in WRITABLE_EMAIL_STATUSES)
+        """New prospects the Writer can draft for (see can_write_to)."""
+        statuses = self.writable_statuses()
+        marks = ",".join("?" for _ in statuses)
+        wanted = ",".join("?" for _ in self.target_industries)
         async with self._connect() as db:
             async with db.execute(
                 f"""SELECT COUNT(*) FROM prospects p
                     WHERE status = 'new' AND email != ''
-                      AND email_status IN ({marks}) AND NOT {_company_answered('p')}""",
-                WRITABLE_EMAIL_STATUSES,
+                      AND COALESCE(NULLIF(email_status, ''), 'guess') IN ({marks})
+                      AND (COALESCE(NULLIF(email_status, ''), 'guess') != 'guess'
+                           OR source = 'import' OR lower(trim(industry)) IN ({wanted}))
+                      AND NOT {_company_answered('p')}""",
+                (*statuses, *self.target_industries),
             ) as cursor:
                 return (await cursor.fetchone())[0]
 
     async def count_recent_unusable_prospects(self, hours: int = 24) -> int:
         """New prospects found in the last ``hours`` that the Writer can't use."""
         since = (_utcnow() - timedelta(hours=hours)).isoformat()
-        marks = ",".join("?" for _ in WRITABLE_EMAIL_STATUSES)
+        statuses = self.writable_statuses()
+        marks = ",".join("?" for _ in statuses)
         async with self._connect() as db:
             async with db.execute(
                 f"""SELECT COUNT(*) FROM prospects
-                    WHERE status = 'new'
+                    WHERE status = 'new' AND source != 'import'
                       AND NOT (COALESCE(email, '') != ''
                                AND COALESCE(email_status, '') IN ({marks}))
                       AND datetime(created_at) >= datetime(?)""",
-                (*WRITABLE_EMAIL_STATUSES, since),
+                (*statuses, since),
             ) as cursor:
                 return (await cursor.fetchone())[0]
 

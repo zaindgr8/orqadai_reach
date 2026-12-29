@@ -25,7 +25,7 @@ from datetime import datetime, timedelta, timezone
 from sellbird import consent
 from sellbird.integrations.twilio import TwilioClient, TwilioError, connection_problem
 
-logger = logging.getLogger("sellbird.texting")
+logger = logging.getLogger("orqad_reach.texting")
 
 MAX_LENGTH = 640                 # four SMS segments; a text is not an email
 STOP_LINE = "Reply STOP to opt out."

@@ -112,7 +112,7 @@ const STATUS = {
   closed_lost:    ['Lost', 'bad'],
   objection:      ['Objection', 'waiting'],
   question:       ['Question', 'active'],
-  ooo:            ['Out of office', 'idle'],
+  ooo:            ['Automatic reply', 'idle'],
   wrong_person:   ['Wrong person', 'waiting'],
   unsubscribe:    ['Unsubscribed', 'bad'],
   escalate:       ['Needs a human', 'bad'],
@@ -373,7 +373,8 @@ function actionText(a) {
     case 'stage_campaign': return 'Queued ' + n(d.staged, 'email', 'emails') + ' from “' + camp + '”' +
       (d.mode ? ' · ' + escHtml(d.mode) : '');
     case 'send_campaign': return 'Sent “' + camp + '” to Instantly · ' + n(d.leads_added, 'lead', 'leads');
-    case 'email_sent': return d.kind === 'reply' ? 'Sent a reply to ' + who
+    case 'email_sent': return d.kind === 'manual' ? 'You emailed ' + who
+      : d.kind === 'reply' ? 'Sent a reply to ' + who
       : 'Sent email ' + escHtml(String(d.step || 1)) + ' to ' + who;
     case 'reply': return 'Answered ' + who + intent;
     case 'reply_queued': return 'Drafted a reply to ' + who + intent;
@@ -491,9 +492,11 @@ let _loginEnabled = null;
 async function showLoginIfEnabled() {
   if (_loginEnabled === null) {
     try {
-      const r = await fetch('/api/login/config', {mode: 'same-origin', credentials: 'omit', cache: 'no-store'});
-      _loginEnabled = r.ok ? !!((await r.json()) || {}).enabled : false;
-    } catch { _loginEnabled = false; }
+      const r = await signInRequest('/api/login/config');
+      // Only an explicit "off" hides the form; an older server that refuses
+      // this check still gets the email and password fields.
+      _loginEnabled = r.ok ? !!((await r.json()) || {}).enabled : true;
+    } catch { _loginEnabled = true; }
   }
   const form = document.getElementById('login-form');
   const box = document.getElementById('lock-token-box');
@@ -501,7 +504,7 @@ async function showLoginIfEnabled() {
   if (box) box.open = !_loginEnabled;
   if (_loginEnabled) {
     const reason = document.getElementById('lock-reason');
-    if (reason && !authToken()) reason.textContent = 'Sign in with your email and password.';
+    if (reason && !authToken() && !/signed out|used already/.test(reason.textContent)) reason.textContent = 'Sign in with your email and password.';
     const email = document.getElementById('login-email');
     if (email && !email.value) email.focus();
   }
@@ -515,11 +518,7 @@ async function loginWithPassword(event) {
   const reason = document.getElementById('lock-reason');
   btn.disabled = true;
   try {
-    const r = await fetch('/api/login', {
-      method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({email: email.value, password: password.value}),
-      mode: 'same-origin', credentials: 'omit', cache: 'no-store', redirect: 'error', referrerPolicy: 'same-origin',
-    });
+    const r = await signInRequest('/api/login', {email: email.value, password: password.value});
     const d = await r.json().catch(() => null);
     if (r.ok && d && d.token && setAuthToken(d.token)) {
       password.value = '';
@@ -528,7 +527,9 @@ async function loginWithPassword(event) {
       loadSellbirdStatus();
       return;
     }
-    reason.textContent = (d && d.message) || 'Sign-in failed.';
+    reason.textContent = r.status === 405 || (d && d.error === 'unauthorized')
+      ? 'The dashboard server is out of date. Restart it (Ctrl+C, then sellbird dashboard --port 5556) and try again.'
+      : (d && d.message) || 'Sign-in failed.';
     password.value = '';
     password.focus();
   } catch {
@@ -768,6 +769,11 @@ function goFix(screen, field) {
   const started = performance.now();
   const tryFocus = () => {
     const el = document.getElementById(field);
+    // A field inside another mailbox kind, or a closed "details", is opened first.
+    const kind = el && el.closest('[data-provider]');
+    if (kind && kind.hidden) showProvider(kind.dataset.provider);
+    const box = el && el.closest('details');
+    if (box) box.open = true;
     if (el && el.offsetParent !== null) {
       el.focus({preventScroll: true});
       el.scrollIntoView({block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
@@ -815,7 +821,7 @@ function loadCurrentTab() {
     case 'activity': loadActivity(); break;
     case 'inboxes': loadInboxes(); break;
     case 'usage': loadUsage(); break;
-    case 'settings': loadSettings(); loadSendingModeCard(); break;
+    case 'settings': loadSettings(); loadSendingModeCard(); loadReach(); break;
     case 'company': loadCompany(); break;
     case 'controls': loadSellbirdStatus(); loadLogs(); break;
   }
@@ -837,6 +843,8 @@ async function loadToday() {
   applyCounts(data);
   _todayStats = data.stats || {};
   renderFigures(_todayStats);
+  const now = document.getElementById('today-now');
+  if (now) now.innerHTML = nowHtml(data.now);
 
   const items = needsItems(data);
   const needs = items.filter(i => i.tone !== 'good').length;
@@ -872,6 +880,49 @@ async function loadToday() {
         '" onclick="goTab(' + jsq(it.tab) + ')">' + escHtml(it.action) + '</button>' +
     '</div>';
   }).join('') + '<p class="w-f">Nothing sends until you approve it, unless you turned on autopilot.</p></div>';
+}
+
+// Which AI writes, in words: "claude-opus-5-5" is Claude Opus 5.5.
+function aiName(ai) {
+  const m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-|$)/.exec(ai.model || '');
+  if (m) return 'Claude ' + m[1][0].toUpperCase() + m[1].slice(1) + ' ' + m[2] + (m[3] ? '.' + m[3] : '');
+  return (ai.provider === 'codex' ? 'ChatGPT' : 'Claude') + (ai.model ? ' (' + ai.model + ')' : '');
+}
+
+// The one line that says what Orqad AI Reach is doing, and why nothing is going out.
+function nowHtml(n) {
+  if (!n) return '';
+  const people = plural(n.ready, 'person', 'people');
+  let title, detail, act = '';
+  if (n.state === 'stopped') {
+    title = 'Orqad AI Reach is stopped';
+    detail = 'Nothing is written, sent or read until you start it.';
+    act = '<button class="btn btn-sm btn-primary" onclick="goTab(\'controls\')">Start it</button>';
+  } else if (n.state === 'paused') {
+    title = 'Sending is paused';
+    detail = 'It still finds people and writes, but nothing goes out until you resume.';
+  } else if (n.state === 'resting') {
+    const at = new Date(n.resumes_at * 1000);
+    title = 'Resting until ' + at.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}) + ' your time';
+    detail = 'It is night where your prospects are. ' + (n.ready
+      ? 'Then it starts writing to ' + people + '.' : 'Then it carries on by itself.');
+  } else if (n.ready) {
+    title = 'Writing to ' + people;
+    detail = 'New emails appear a few at a time.';
+  } else {
+    title = 'Looking for people to write to';
+    detail = 'Nobody with a confirmed address is waiting right now.';
+  }
+  if (n.pending) {
+    act = act || '<button class="btn btn-sm btn-primary" onclick="goTab(\'outbox\')">Read and approve</button>';
+    detail += ' ' + plural(n.pending, 'email is', 'emails are') + ' waiting for your approval.';
+  } else if (n.approval && n.state !== 'stopped') {
+    detail += ' You approve each email before it is sent.';
+  }
+  if (n.unconfirmed) detail += ' ' + plural(n.unconfirmed, 'uploaded address', 'uploaded addresses') +
+    ' could not be confirmed, so ' + (n.unconfirmed === 1 ? 'it is' : 'they are') + ' not emailed.';
+  return '<div class="card now-card"><div class="grow"><p class="t">' + escHtml(title) + '</p><p class="s">' + escHtml(detail) +
+    '</p><p class="s">Written by ' + escHtml(aiName(n.ai || {})) + ' · up to ' + escHtml(String(n.daily_limit)) + ' emails a day</p></div>' + act + '</div>';
 }
 
 // Words on a button that ask for a decision. Anything else only opens a screen.
@@ -1704,6 +1755,26 @@ function pageCohort(dir) {
 
 // ── Settings ──
 
+const PROVIDER_NAMES = {gmail: 'Gmail', microsoft: 'Microsoft 365', smtp: 'your own mailbox (SMTP)', instantly: 'Instantly'};
+
+// Looking at another kind of mailbox changes nothing; saving its details does.
+function showProvider(p) {
+  document.querySelectorAll('#settings [data-provider]').forEach(r => { r.hidden = r.dataset.provider !== p; });
+  document.querySelectorAll('#provider-pick button').forEach(b => {
+    b.classList.toggle('on', b.dataset.p === p);
+    b.setAttribute('aria-pressed', String(b.dataset.p === p));
+  });
+}
+function pickProvider(p) { showProvider(p); }
+
+async function useProvider(p) {
+  const r = await api('/api/email-provider', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({provider: p})});
+  if (!r || !r.success) { showToast((r && r.message) || 'Could not switch the sending email.', 'error'); return false; }
+  if (r.restart) showToast('Saved. Stop and start the engine to send with ' + PROVIDER_NAMES[p] + '.', 'success');
+  return true;
+}
+async function useAndSignIn(p) { if (await useProvider(p)) goTab('inboxes'); }
+
 async function loadSettings() {
   fillRecommended('verify-recommended', ['verify', 'verify_catchall']);
   const data = await api('/api/settings');
@@ -1712,7 +1783,12 @@ async function loadSettings() {
   // Active provider indicator
   const prov = data.provider || 'instantly';
   const provEl = document.getElementById('active-provider');
-  if (provEl) provEl.textContent = prov;
+  if (provEl) provEl.textContent = PROVIDER_NAMES[prov] || prov;
+  showProvider(prov);
+  const appReady = !!(data.gmail_client_id && data.gmail_client_secret_set);
+  document.getElementById('gmail-app').open = !appReady;
+  document.getElementById('gmail-signin').hidden = !appReady;
+  document.getElementById('gmail-signin').textContent = data.gmail_authorized ? 'Open Inboxes' : 'Sign in with Google';
 
   // Secret fields never echo a value — show a "saved" placeholder instead.
   const savedPh = (id, isSet, base) => {
@@ -1778,7 +1854,7 @@ function saveGmail() {
   const payload = {GMAIL_CLIENT_ID: document.getElementById('gmail-id').value.trim()};
   const sec = document.getElementById('gmail-secret').value;
   if (sec) payload.GMAIL_CLIENT_SECRET = sec;
-  saveEnv(payload, 'Saved. Now sign in under Set up, Inboxes.').then(loadSettings);
+  saveEnv(payload, 'Saved. Now sign in with Google.').then(ok => ok && useProvider('gmail')).then(loadSettings);
 }
 
 function saveSmtp() {
@@ -1798,14 +1874,14 @@ function saveSmtp() {
   const imapPass = document.getElementById('imap-pass').value;
   if (imapPass) payload.IMAP_PASSWORD = imapPass;
   else if (document.getElementById('imap-same-pass').checked) payload.IMAP_PASSWORD = '';
-  saveEnv(payload, 'SMTP settings saved.').then(loadSettings);
+  saveEnv(payload, 'Email settings saved.').then(ok => ok && useProvider('smtp')).then(loadSettings);
 }
 
 function saveMicrosoft() {
   const client = document.getElementById('m365-client').value.trim();
   if (!client) { showToast('Paste the Application (client) ID first.', 'error'); return; }
   saveEnv({M365_CLIENT_ID: client, M365_TENANT_ID: document.getElementById('m365-tenant').value.trim()},
-          'Saved. Now sign in under Set up, Inboxes.').then(loadSettings);
+          'Saved. Now sign in under Inboxes.').then(ok => ok && useProvider('microsoft')).then(loadSettings);
 }
 
 function saveVerifiers() {
@@ -1825,15 +1901,17 @@ async function saveEnv(payload, okMsg) {
     method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify(payload)
   });
-  if (data && data.success) showToast(okMsg, 'success');
+  const ok = !!(data && data.success);
+  if (ok) showToast(okMsg, 'success');
   else showToast((data && data.message) || 'Save failed. Is the dashboard still running?', 'error');
+  return ok;
 }
 
 // Secrets are only sent when typed: an empty box means "keep the saved one".
 function saveInstantly() {
   const key = document.getElementById('instantly-key').value.trim();
   if (!key) { showToast('Enter a new key first. The saved one is kept.', 'error'); return; }
-  saveEnv({INSTANTLY_API_KEY: key}, 'Instantly API key saved.');
+  saveEnv({INSTANTLY_API_KEY: key}, 'Instantly API key saved.').then(ok => ok && useProvider('instantly')).then(loadSettings);
 }
 
 function saveLinkedIn() {
@@ -2119,9 +2197,9 @@ async function loadOutbox() {
   if (!_report) await loadAgentReport();
   outboxAnswer(_desk.total);
 
-  actions.innerHTML = data.paused
+  actions.innerHTML = '<button class="btn btn-primary btn-sm" onclick="openCompose()">' + icon('pen') + 'Write an email</button>' + (data.paused
     ? onlyYou() + '<button class="btn btn-primary btn-sm" onclick="sendingToggle(\'resume\')">Resume sending</button>'
-    : '<button class="btn btn-secondary btn-sm" onclick="sendingToggle(\'pause\')">Pause all sending</button>';
+    : '<button class="btn btn-secondary btn-sm" onclick="sendingToggle(\'pause\')">Pause all sending</button>');
 
   // The kill switch gets a banner only when it's actually on — a permanent
   // bar for a thing that isn't happening is just noise.
@@ -2155,26 +2233,86 @@ async function loadOutbox() {
       '<div class="table-scroll flat"><table class="nowrap clip"><thead><tr>' +
       cols.map(c => '<th>' + c[0] + '</th>').join('') + '</tr></thead><tbody>';
     for (const r of rows) {
-      h += '<tr>' + cols.map(c => '<td' + (c[2] ? ' class="muted"' : '') + '>' +
-        (c[3] ? c[1](r) : escHtml(String(c[1](r) ?? ''))) + '</td>').join('') + '</tr>';
+      // The whole row opens the email; the address is a button, for the keyboard.
+      h += '<tr class="clickable" onclick="openEmail(' + jsq(r.id) + ')">' + cols.map((c, n) => {
+        const cell = c[3] ? c[1](r) : escHtml(String(c[1](r) ?? ''));
+        return '<td' + (c[2] ? ' class="muted"' : '') + '>' +
+          (n ? cell : '<button type="button" class="row-open" title="Read the full email">' + cell + '</button>') + '</td>';
+      }).join('') + '</tr>';
     }
     return h + '</tbody></table></div></section>';
   };
+  _emails = [...(data.approved || []), ...(data.sent || []), ...(data.failed || [])];
   const go = (label, fn) => '<button type="button" class="linkq" onclick="' + fn + '">' + label + icon('chevron', 'chev') + '</button>';
 
   list.innerHTML = '<div class="secs one">' +
     table('Approved and scheduled', data.approved, [
       ['To', r => r.to_email], ['Step', r => r.step], ['Subject', r => r.subject],
-      ['Sends', r => r.status === 'sending' ? badge(r.status) : escHtml(formatDate(r.send_at)), true, true],
+      ['Sends', r => r.status === 'sending' ? badge(r.status) : escHtml(sendsWhen(r.send_at)), true, true],
+      ['', r => r.status === 'approved' ? '<button type="button" class="btn btn-ghost btn-sm" aria-label="' +
+        escHtml('Cancel the email to ' + r.to_email) + '" onclick="event.stopPropagation();askCancelEmail(' + jsq(r.id) + ')">Cancel</button>' : '', false, true],
     ], go('See the calendar', "goTab('calendar')")) +
     table('Recently sent', data.sent, [
-      ['To', r => r.to_email], ['Step', r => r.step], ['Subject', r => r.subject],
+      ['To', r => r.to_email], ['Step', r => r.kind === 'manual' ? 'You' : r.step], ['Subject', r => r.subject],
       ['Sent', r => formatDate(r.sent_at), true],
     ], go('Open the numbers', "openStat('sent')")) +
     table('Didn\'t send', data.failed, [
       ['To', r => r.to_email], ['Status', r => badge(r.status), false, true],
       ['Reason', r => r.error, true], ['Updated', r => formatDate(r.updated_at), true],
     ], go('Check your inboxes', "goTab('inboxes')")) + '</div>';
+}
+
+// Any email in the lists under the desk, opened in full.
+let _emails = [];
+function openEmail(id) {
+  const it = _emails.find(x => x.id === id);
+  if (it) inboxDialog(emailDialogHtml(it, _desk.footer));
+}
+
+// Cancelling can't be undone, so it asks once.
+function askCancelEmail(id) {
+  const it = _emails.find(x => x.id === id);
+  if (it) inboxDialog(cancelDialogHtml(it));
+}
+
+function cancelDialogHtml(it) {
+  return inboxDialogHead('Cancel this email?', 'To ' + escHtml(it.to_email) + '<br>' + escHtml(it.subject || '(no subject)')) +
+    '<div class="modal-body"><p>It won\'t be sent' +
+      (it.kind === 'sequence' ? ', and neither will the follow-ups after it' : '') + '. This can\'t be undone.</p></div>' +
+    '<div class="modal-foot"><button class="btn btn-secondary btn-sm" onclick="closeInboxDialog()">Keep it</button>' +
+      '<button class="btn btn-primary btn-sm" onclick="cancelEmail(' + jsq(it.id) + ', this)">Yes, cancel it</button></div>';
+}
+
+async function cancelEmail(id, btn) {
+  btn.disabled = true;
+  const res = await api('/api/outbox/' + encodeURIComponent(id) + '/cancel', {method: 'POST'});
+  closeInboxDialog();
+  if (res && res.success) showToast(res.cancelled > 1 ? res.cancelled + ' emails cancelled.' : 'Email cancelled.', 'success');
+  else showToast(failMsg(res, 'Couldn\'t cancel that email.'), 'error');
+  loadOutbox();
+}
+
+// Its time has come, but the daily limit or quiet hours hold it for now.
+function sendsWhen(at) {
+  return +parseTs(at) < Date.now() ? 'Next in line' : formatDate(at);
+}
+
+function emailDialogHtml(it, footer) {
+  const text = String(it.body || '');
+  const added = it.kind === 'sequence' && footer && !text.trimEnd().endsWith(footer) ? footer : '';
+  const when = it.status === 'sent' ? 'Sent ' + formatDate(it.sent_at)
+    : it.status === 'approved' ? 'Approved · ' + sendsWhen(it.send_at)
+    : it.status === 'sending' ? 'Sending now' : 'Not sent';
+  return inboxDialogHead(escHtml(it.subject || '(no subject)'),
+      'To ' + escHtml(it.to_email) + '<br>' + (it.kind === 'manual' ? 'Written by you' : it.kind === 'reply' ? 'Reply' : 'Email ' + escHtml(String(it.step || 1))) +
+      ' · ' + escHtml(when)) +
+    '<div class="modal-body">' +
+      (it.error && it.status !== 'sent' ? '<div class="banner wait"><div><b>Why it didn\'t send</b><p>' + escHtml(it.error) + '</p></div></div>' : '') +
+      '<div class="email-full">' + escHtml(text) + '</div>' +
+      (added ? '<div class="email-full email-foot">' + escHtml(added) + '</div>' : '') +
+    '</div>' +
+    (it.status === 'approved' ? '<div class="modal-foot"><button class="btn btn-secondary btn-sm" onclick="askCancelEmail(' +
+      jsq(it.id) + ')">Cancel this email</button></div>' : '');
 }
 
 // A short "What [agent] did here": the writing and sending lines of the log.
@@ -2292,6 +2430,40 @@ function renderSendingModeCard() {
   if (el) el.innerHTML = sendingModeCard(_sendingMode);
   const input = document.getElementById('autopilot-confirm');
   if (input) input.focus();
+}
+
+// Who may be emailed, and when bounces stop everything (channels.email).
+const REACH_CHOICES = [
+  ['confirmed', 'Confirmed addresses only', 'Safest. Fewest emails.'],
+  ['catch_all', 'Confirmed and catch-all', 'Adds companies whose mail server accepts every address, so a real one can’t be told apart.'],
+  ['everyone', 'Everyone except known-bad', 'Sends without waiting for a check: your uploads, and people in the industries you target. Expect more bounces.'],
+];
+const BOUNCE_CHOICES = [[0.05, '5% (safest)'], [0.1, '10%'], [0.2, '20%'], [0, 'Never pause']];
+
+async function loadReach() {
+  const el = document.getElementById('reach-card');
+  if (!el) return;
+  const d = await api('/api/reach');
+  if (!d || d.error) { el.innerHTML = '<div class="card muted">Couldn’t read who gets email.</div>'; return; }
+  const rates = BOUNCE_CHOICES.some(c => c[0] === d.max_bounce_rate) ? BOUNCE_CHOICES
+    : [[d.max_bounce_rate, Math.round(d.max_bounce_rate * 1000) / 10 + '%']].concat(BOUNCE_CHOICES);
+  el.innerHTML = '<div class="card reach-card"><h3>Who gets email</h3>' +
+    REACH_CHOICES.map(([id, name, why]) =>
+      '<label class="reach-row"><input type="radio" name="reach" value="' + id + '"' + (d.who === id ? ' checked' : '') +
+      ' onchange="saveReach({who: this.value})"><span><b>' + name + '</b> <span class="muted">' +
+      plural(Number(d.people[id]) || 0, 'new person', 'new people') + '</span><br><span class="muted">' + why + '</span></span></label>').join('') +
+    '<label class="reach-bounce">Pause all sending when bounces pass <select class="form-input" onchange="saveReach({max_bounce_rate: Number(this.value)})">' +
+      rates.map(([v, name]) => '<option value="' + v + '"' + (v === d.max_bounce_rate ? ' selected' : '') + '>' + name + '</option>').join('') +
+    '</select></label>' +
+    '<p class="muted">Many bounces can make Gmail put your email in spam or block the account. People who opted out, replied or ' +
+      'bounced are never emailed, whatever you choose. Changes count from the next round.</p></div>';
+}
+
+async function saveReach(body) {
+  const r = await api('/api/reach', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  if (r && r.success) showToast('Saved. It counts from the next round.', 'success');
+  else showToast(failMsg(r, 'Couldn’t save that.'), 'error');
+  loadReach();
 }
 
 async function loadSendingModeCard() {
@@ -2756,6 +2928,112 @@ function sourceName(key) {
   return own(names, key) || String(key || '').replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
 }
 
+// ── Upload your own leads ──
+
+let _importText = '';
+
+function openImport() {
+  _importText = '';
+  inboxDialog(inboxDialogHead('Upload your leads', 'Orqad AI Reach checks each address, writes to the good ones and handles the replies.') +
+    '<div class="modal-body"><div class="form-group"><label class="form-label" for="import-file">CSV file</label>' +
+    '<input class="form-input" id="import-file" type="file" accept=".csv,.tsv,.txt,text/csv" onchange="previewImport(this)">' +
+    '<div class="form-hint">The first row names the columns. Each lead needs an <b>email</b> or a <b>website</b>. Also used: first name, last name, title, company, phone, LinkedIn, industry, city. ' +
+    'From Excel or Google Sheets, save as CSV first.</div></div>' +
+    '<div id="import-result" aria-live="polite"></div></div>' +
+    '<div class="modal-foot"><button class="btn btn-ghost" onclick="downloadImportExample()">Get an example file</button>' +
+    '<button class="btn btn-primary" id="import-go" onclick="startImport()" disabled>Add these leads</button></div>');
+  api('/api/people/import').then(s => { if (s && s.running) watchImport(); });
+}
+
+function downloadImportExample() {
+  const text = 'first_name,last_name,email,title,company,website,industry,city,phone\n' +
+    'Jane,Doe,jane@example.com,Owner,Example Plumbing,example.com,Plumbing,"Dallas, TX",\n' +
+    ',,,,Example Air,example.org,HVAC,"Houston, TX",\n';
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], {type: 'text/csv'}));
+  a.download = 'leads-example.csv';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+function importPost(dryRun) {
+  return api('/api/people/import', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                    body: JSON.stringify({csv: _importText, dry_run: dryRun})});
+}
+
+function importLeftOut(c) {
+  const out = [];
+  if (c.already_here) out.push(plural(c.already_here, 'person is', 'people are') + ' already in People');
+  if (c.never_email) out.push(c.never_email + ' on your never-email list');
+  if (c.invalid) out.push(plural(c.invalid, 'address doesn\'t', 'addresses don\'t') + ' exist');
+  return out.length ? '<p>Left out: ' + out.join(', ') + '.</p>' : '';
+}
+
+async function previewImport(input) {
+  const file = input.files && input.files[0];
+  const el = document.getElementById('import-result');
+  const go = document.getElementById('import-go');
+  go.disabled = true;
+  if (!file) { el.innerHTML = ''; return; }
+  el.innerHTML = '<p>Reading your file\u2026</p>';
+  _importText = await file.text();
+  const r = await importPost(true);
+  if (!r || !r.success) {
+    el.innerHTML = '<div class="notice bad">' + escHtml((r && r.message) || 'That file couldn\'t be read.') + '</div>';
+    return;
+  }
+  const total = r.counts.added + r.new_companies;
+  el.innerHTML = '<div class="modal-section"><h4>' + (total ? 'Ready to add ' + plural(total, 'lead', 'leads') : 'Nothing new in this file') + '</h4>' +
+    '<p>' + plural(r.counts.added, 'person', 'people') + ' with an email' +
+    (r.new_companies ? ', and ' + plural(r.new_companies, 'company', 'companies') + ' where Orqad AI Reach will look for one' : '') + '.</p>' +
+    importLeftOut(r.counts) +
+    (r.problem_count ? '<p>' + plural(r.problem_count, 'row', 'rows') + ' can\'t be used: ' + escHtml(r.problems.join(' ')) + '</p>' : '') + '</div>';
+  go.disabled = !total;
+}
+
+async function startImport() {
+  document.getElementById('import-go').disabled = true;
+  const r = await importPost(false);
+  if (!r || !r.success) {
+    showToast((r && r.message) || 'The upload didn\'t start.', 'error');
+    document.getElementById('import-go').disabled = false;
+    return;
+  }
+  watchImport();
+}
+
+function watchImport() {
+  if (_inboxPoll) clearInterval(_inboxPoll);
+  const file = document.getElementById('import-file');
+  if (file) file.disabled = true;
+  const tick = async () => {
+    const s = await api('/api/people/import');
+    const el = document.getElementById('import-result');
+    if (!s || !el) return;
+    if (s.running) {
+      el.innerHTML = '<div class="modal-section"><h4>Checking addresses: ' + Number(s.done) + ' of ' + Number(s.total) + '</h4>' +
+        '<p>You can close this. It carries on as long as Orqad AI Reach is running.</p></div>';
+      return;
+    }
+    clearInterval(_inboxPoll); _inboxPoll = null;
+    if (file) { file.disabled = false; file.value = ''; }
+    if (s.error || !s.counts) {
+      el.innerHTML = '<div class="notice bad">' + escHtml(s.error || 'The upload didn\'t finish.') + '</div>';
+      return;
+    }
+    const c = s.counts;
+    el.innerHTML = '<div class="modal-section"><h4>Added ' + plural(c.added + s.new_companies, 'lead', 'leads') + '</h4>' +
+      '<div class="modal-stats"><div class="inset"><div class="k">Ready to email</div><div class="v">' + Number(c.verified) + '</div></div>' +
+      '<div class="inset"><div class="k">Not confirmed</div><div class="v">' + (Number(c.guess) + Number(c.risky)) + '</div></div>' +
+      '<div class="inset"><div class="k">Finding a person</div><div class="v">' + Number(s.new_companies) + '</div></div></div>' +
+      '<p style="margin-top:12px">Drafts for the ready ones appear in Outbound for you to approve. Unconfirmed addresses are checked again later and aren\'t emailed until then.</p>' +
+      importLeftOut(c) + '</div>';
+    loadProspects();
+  };
+  _inboxPoll = setInterval(tick, 1500);
+  tick();
+}
+
 async function loadProspects() {
   const el = document.getElementById('prospects-table');
   const [data, pipe] = await Promise.all([api('/api/prospects'), api('/api/pipeline')]);
@@ -3180,8 +3458,13 @@ const STAGE_LABELS = {
   initial_outreach: 'Outreach', engaged: 'Engaged', qualifying: 'Qualifying', presenting: 'Presenting',
   negotiating: 'Negotiating', closing: 'Closing', closed_won: 'Won', closed_lost: 'Lost',
 };
+// They took the offer and nobody has answered yet: the warmest lead there is.
+function saidYes(c) {
+  const last = (c.thread || [])[(c.thread || []).length - 1];
+  return c.intent === 'accepted_offer' && c.status === 'open' && !!last && last.sender === 'prospect';
+}
 const CONVO_FILTERS = [
-  ['needs', 'Needs you', c => !!c.draft || c.status === 'needs_human'],
+  ['needs', 'Needs you', c => !!c.draft || c.status === 'needs_human' || saidYes(c)],
   ['open', 'Open', c => c.status !== 'closed' && c.status !== 'awaiting_reply'],
   ['awaiting', 'Awaiting reply', c => c.status === 'awaiting_reply'],
   ['closed', 'Closed', c => c.status === 'closed'],
@@ -3213,8 +3496,8 @@ function renderConversations() {
     CONVO_FILTERS.map(f => '<button type="button" class="chip-btn' + (f[0] === filter[0] ? ' on' : '') + '" aria-pressed="' + (f[0] === filter[0]) +
       '" onclick="setConvoFilter(\'' + f[0] + '\')">' + f[1] + ' <b>' +
       _convos.filter(f[2]).length + '</b></button>').join('') + '</div></div>';
-  // Handed-to-you first, then drafts waiting; otherwise newest first (as served).
-  const rank = c => c.status === 'needs_human' ? 0 : c.draft ? 1 : 2;
+  // A yes first, then a person handed to you, then drafts, then automatic replies.
+  const rank = c => saidYes(c) ? 0 : c.intent === 'ooo' ? 4 : c.status === 'needs_human' ? 1 : c.draft ? 2 : 3;
   const shown = _convos.filter(filter[2]).map((c, i) => [c, i])
     .sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]);
   if (!shown.length) {
@@ -3222,44 +3505,128 @@ function renderConversations() {
       'No conversation matches this filter.') + '</div>';
     return;
   }
-  el.innerHTML = bar + shown.map(convoCard).join('');
+  el.innerHTML = bar + '<section class="sec convos"><div class="drafts">' + shown.map(convoRow).join('') + '</div></section>';
 }
 
-function convoCard(c) {
-  const items = (c.emails || []).map(e => ({ts: e.sent_at, email: e}))
+// One line per conversation; a click opens the exchange in place, one at a
+// time. What was opened survives a refresh.
+let _convoOpen = null;
+const _msgOpen = {};
+
+function toggleConvo(id) {
+  _convoOpen = _convoOpen === id ? null : id;
+  document.querySelectorAll('#conversations-list .draft').forEach(d => {
+    const on = d.dataset.id === _convoOpen;
+    const c = on && _convos.find(x => x.id === _convoOpen);
+    if (c) d.querySelector('.convo-open').innerHTML = convoBody(c);
+    d.classList.toggle('open', on);
+    d.querySelector('.draft-body').inert = !on;
+    d.querySelector('.draft-head').setAttribute('aria-expanded', String(on));
+  });
+}
+
+// What a person would read in a reply: no styling code, picture addresses, link
+// addresses, quoted email or legal small print. The original is one click away.
+const REPLY_QUOTE = /^(?:>.*|On\b[^\n]{0,200}(?:\n[^\n]{0,160}){0,7}?wrote:|-{2,} ?(?:Original|Forwarded) [Mm]essage ?-{2,}.*|[-_]{10,}|From: .+\n(?:Sent|Date|To): .+|发件人[:：].*)$/m;
+const REPLY_SMALL_PRINT = /^(?:©|all logos,|confidential|this (?:e-?mail|message) (?:and any|is intended|is a service|contains|may contain)|sent from my |if the button doesn.t work)/im;
+const REPLY_SIGN_OFF = /^(?:(?:warm|best|kind|kindest) )?regards,?$|^sincerely,?$/im;
+const REPLY_BUTTONS = /^(?:call us|email us|chat|chat with us|drop us a line|privacy policy|unsubscribe|share your feedback|view in browser|-->)$/i;
+
+function readableReply(text) {
+  const tidy = t => t.split('\n').map(l => l.trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  const raw = tidy(String(text || '').replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' ').replace(/[\u200b-\u200d\ufeff]/g, ''));
+  let t = raw
+    .replace(/[^{}\n]*\{[^{}]*:[^{}]*\}/g, '')                 // stylesheet rules
+    .replace(/\[(?:https?:|cid:)[^\]]*\]/gi, '')               // pictures
+    .replace(/\[[^\]\n]{1,60}\]\s*<https?:[^>]*>/gi, '')       // linked pictures
+    .replace(/<(?:https?:|mailto:|tel:)[^>]*>/gi, '')          // the address behind a link
+    .replace(/https?:\/\/([^\s\/]+)\/\S{40,}/gi, '(link to $1)')
+    // A web page flattened to text: wide gaps were its line breaks.
+    .replace(/([.?!]) {2}(?=\S)/g, '$1 ').replace(/ {2,}/g, '\n');
+  t = tidy(t.split('\n').filter(l => !REPLY_BUTTONS.test(l.trim())).join('\n'));
+  for (const cut of [REPLY_QUOTE, REPLY_SMALL_PRINT]) {
+    const m = cut.exec(t);
+    if (m && t.slice(0, m.index).trim()) t = t.slice(0, m.index).trim();
+  }
+  const bye = REPLY_SIGN_OFF.exec(t);
+  if (bye && t.slice(0, bye.index).trim()) {
+    // Their name and title stay; the address block under it goes.
+    const after = t.slice(bye.index + bye[0].length).trim().split('\n');
+    const end = after.indexOf('');
+    t = t.slice(0, bye.index) + [bye[0]].concat(after.slice(0, end < 0 ? 3 : Math.min(end, 3))).join('\n');
+  }
+  t = tidy(t) || raw;
+  return {text: t, original: t === raw ? '' : raw};
+}
+
+function oneLine(text) { return String(text || '').replace(/\s+/g, ' ').trim().slice(0, 160); }
+
+// The whole exchange in order, oldest first.
+function convoItems(c) {
+  return (c.emails || []).map(e => ({ts: e.sent_at, email: e}))
     .concat((c.thread || []).map(m => ({ts: m.timestamp, msg: m})))
     .map(it => ({...it, key: +parseTs(it.ts)}))
     // An item with no time goes last instead of scrambling the order.
     .sort((a, b) => (isNaN(a.key) ? Infinity : a.key) - (isNaN(b.key) ? Infinity : b.key) || 0);
-  const first = c.first_name || 'Them';
-  const thread = items.map(it => {
-    if (it.email) {
-      return '<div class="thread-email"><div class="te-head">' + icon('campaigns') +
-        '<b>Email ' + escHtml(String(it.email.step)) + '</b><span>' + escHtml(it.email.subject) + '</span>' +
-        '<span class="te-when">' + relTime(it.email.sent_at) + '</span></div>' +
-        '<div class="te-body">' + escHtml(it.email.body) + '</div></div>';
-    }
-    const m = it.msg, sent = m.sender !== 'prospect';  // 'harvey' (the old name) is ours too
-    return '<div class="thread-msg ' + (sent ? 'sent' : 'received') + '"><div class="sender">' +
-      (sent ? 'Orqad AI Reach' : escHtml(first)) + ' &middot; ' + relTime(m.timestamp) + '</div>' +
-      escHtml(m.content) + '</div>';
+}
+
+// The line under the name: the last thing they said, else what we last sent.
+function convoPreview(c) {
+  const items = convoItems(c);
+  const theirs = items.filter(it => it.msg && it.msg.sender === 'prospect').pop();
+  if (theirs) return oneLine(readableReply(theirs.msg.content).text.replace(/^(?:hi|hey|hello|dear)\b[^,\n]{0,40},\s*/i, ''));
+  const last = items[items.length - 1];
+  if (!last) return 'No messages yet';
+  return 'You: ' + oneLine(last.email ? last.email.subject : last.msg.content);
+}
+
+function convoRow(c) {
+  const open = _convoOpen === c.id;
+  const name = [c.first_name, c.last_name].filter(Boolean).join(' ') || c.company || c.prospect_email || 'Unknown';
+  const parts = name.split(/[\s@.]+/);
+  // An escalation's intent badge says the same as its status: show one.
+  const tags = (c.intent && !(c.status === 'needs_human' && c.intent === 'escalate') ? badge(c.intent) : '') +
+    (_convoFilter === 'awaiting' || (_convoFilter === 'needs' && c.status === 'needs_human') ? '' : badge(c.status));
+  return '<div class="draft' + (open ? ' open' : '') + '" data-id="' + escHtml(c.id) + '"><div class="draft-in">' +
+    '<button type="button" class="draft-head" aria-expanded="' + open + '" onclick="toggleConvo(' + jsq(c.id) + ')">' +
+      '<span class="who" aria-hidden="true">' + initials(parts[0], parts[1]) + '</span>' +
+      '<span class="grow"><span class="t" style="display:block">' + escHtml(name) +
+        (c.company && c.company !== name ? ' <span class="muted" style="font-weight:400">· ' + escHtml(c.company) + '</span>' : '') + '</span>' +
+        '<span class="s" style="display:block">' + escHtml(convoPreview(c)) + '</span></span>' +
+      '<span class="convo-tags">' + tags + '</span><span class="convo-when">' + relTime(c.updated_at) + '</span>' +
+      icon('chevron', 'chev') + '</button>' +
+    '<div class="draft-body"' + (open ? '' : ' inert') + '><div><div class="convo-open">' + (open ? convoBody(c) : '') + '</div></div></div>' +
+  '</div></div>';
+}
+
+// Each message is one line that opens too. Their latest reply starts open.
+function convoBody(c) {
+  const items = convoItems(c);
+  let latest = -1;
+  items.forEach((it, i) => { if (it.msg && it.msg.sender === 'prospect') latest = i; });
+  const msgs = items.map((it, i) => {
+    const theirs = !!it.msg && it.msg.sender === 'prospect';  // 'harvey' (the old name) is ours too
+    const who = theirs ? (c.first_name || c.company || 'Them') : it.email ? (it.email.kind === 'manual' ? 'You' : 'Email ' + it.email.step) : it.msg.sender === 'you' ? 'You' : 'Orqad AI Reach';
+    const {text, original} = theirs ? readableReply(it.msg.content) : {text: it.email ? it.email.body : it.msg.content, original: ''};
+    const key = c.id + ':' + i;
+    const open = key in _msgOpen ? _msgOpen[key] : i === latest;
+    return '<details class="cmsg' + (theirs ? ' theirs' : '') + '"' + (open ? ' open' : '') +
+        ' ontoggle="_msgOpen[' + jsq(key) + ']=this.open">' +
+      '<summary><b>' + escHtml(String(who)) + '</b><span class="cmsg-line">' +
+        escHtml(oneLine(it.email ? it.email.subject : text)) + '</span><span class="convo-when">' + relTime(it.ts) + '</span></summary>' +
+      '<div class="cmsg-text">' + escHtml(text) + '</div>' +
+      (original ? '<details class="cmsg-quoted"><summary>Show the original email</summary><div class="cmsg-text">' + escHtml(original) + '</div></details>' : '') +
+    '</details>';
   }).join('');
   const draft = c.draft
     ? '<div class="thread-draft"><div class="sender">' + icon('pen') + 'Orqad AI Reach drafted a reply · waiting for you</div>' +
       '<div class="td-body">' + escHtml(c.draft.body) + '</div>' +
       '<button class="btn btn-primary btn-sm" onclick="goTab(\'outbox\')">Review in Outbox' + icon('arrow') + '</button></div>'
     : '';
-  const name = [c.first_name, c.last_name].filter(Boolean).join(' ') || c.company || 'Unknown';
-  const stage = own(STAGE_LABELS, c.stage) ? '<span class="tag">' + STAGE_LABELS[c.stage] + '</span>' : '';
-  return '<div class="convo-card"><div class="convo-head' + (c.prospect_id ? ' rowlink' : '') + '">' +
-    '<span class="avatar">' + initials(c.first_name, c.last_name) + '</span>' +
-    '<div><h3>' + personLink(c.prospect_id, escHtml(name)) + '</h3><div class="sub">' +
-      escHtml([c.company, c.prospect_email].filter(Boolean).join(' · ')) + ' · ' + relTime(c.updated_at) + '</div></div>' +
-    // An escalation's intent badge says the same as its status: show one.
-    '<div class="tags">' + (c.intent && !(c.status === 'needs_human' && c.intent === 'escalate') ? badge(c.intent) : '') +
-      stage + badge(c.status) + '</div></div>' +
-    '<div class="thread">' + (thread || '<p class="muted" style="font-size:13px">No messages in this thread yet.</p>') +
-    draft + '</div>' + convoActions(c) + '</div>';
+  const stage = own(STAGE_LABELS, c.stage) ? ' · ' + STAGE_LABELS[c.stage] : '';
+  return '<p class="draft-to">' + (c.prospect_id ? personLink(c.prospect_id, escHtml(c.prospect_email || 'Open profile')) : escHtml(c.prospect_email || '')) + stage + '</p>' +
+    (msgs ? '<div class="cmsgs">' + msgs + '</div>' : '<p class="muted" style="font-size:13px">No messages in this thread yet.</p>') +
+    draft + convoActions(c);
 }
 
 // Orqad AI Reach answers new replies only on open conversations: an escalated one
@@ -3276,12 +3643,13 @@ function convoActions(c) {
   }
   if (c.status === 'needs_human') {
     return '<div class="convo-actions"><span class="muted">' + icon('alert') +
-      'Orqad AI Reach handed this to you. Reply from your inbox, then:</span>' +
+      'Orqad AI Reach handed this to you. Reply, then:</span>' + replyBtn(c) +
       '<button class="btn btn-secondary btn-sm" onclick="setConvoStatus(' + jsq(c.id) + ',\'open\')">Hand back to Orqad AI Reach</button>' +
       '<button class="btn btn-secondary btn-sm" onclick="setConvoStatus(' + jsq(c.id) + ',\'closed\')">Close</button></div>';
   }
+  if (c.status === 'awaiting_reply') return '<div class="convo-actions">' + replyBtn(c) + '</div>';
   if (c.status === 'open') {
-    return '<div class="convo-actions"><button class="btn btn-ghost btn-sm" onclick="setConvoStatus(' +
+    return '<div class="convo-actions">' + replyBtn(c) + '<button class="btn btn-ghost btn-sm" onclick="setConvoStatus(' +
       jsq(c.id) + ',\'closed\')">Close conversation</button></div>';
   }
   if (c.status === 'closed' && c.prospect_status === 'opted_out') {
@@ -3291,10 +3659,92 @@ function convoActions(c) {
       ')">Why opted out?</button></div>';
   }
   if (c.status === 'closed') {
-    return '<div class="convo-actions"><button class="btn btn-ghost btn-sm" onclick="setConvoStatus(' +
+    return '<div class="convo-actions">' + replyBtn(c) + '<button class="btn btn-ghost btn-sm" onclick="setConvoStatus(' +
       jsq(c.id) + ',\'open\')">Reopen</button></div>';
   }
   return '';
+}
+
+// ── Write an email yourself ──
+
+function replyBtn(c) {
+  if (!c.prospect_email || c.prospect_status === 'opted_out') return '';
+  const waiting = c.status === 'awaiting_reply';
+  return '<button class="btn btn-primary btn-sm" onclick="openCompose({to: ' + jsq(c.prospect_email) +
+    (waiting ? '' : ', convo: ' + jsq(c.id)) + '})">' + icon('pen') + (waiting ? 'Write to them' : 'Reply') + '</button>';
+}
+
+let _compose = null;  // {to, convo, opts}
+const _composeDrafts = {};  // what was typed, kept when the window closes
+
+async function openCompose(at) {
+  const opts = await api('/api/compose');
+  if (!opts) { showToast('Orqad AI Reach isn\'t answering. Try again.', 'error'); return; }
+  _compose = {to: (at && at.to) || '', convo: (at && at.convo) || '', opts};
+  inboxDialog(composeHtml(_compose, _composeDrafts[_compose.convo || _compose.to] || {}));
+  const first = ['cm-to', 'cm-subject', 'cm-body'].map(i => document.getElementById(i)).find(e => e && !e.value);
+  if (first) first.focus();
+}
+
+function composeHtml(m, draft) {
+  const o = m.opts, from = o.from || [];
+  const input = (id, label, value, more) => '<div class="form-group"><label class="form-label" for="' + id + '">' + label + '</label>' +
+    '<input class="form-input" id="' + id + '" value="' + escHtml(value || '') + '" autocomplete="off" oninput="keepCompose()"' + (more || '') + '></div>';
+  return inboxDialogHead(m.convo ? 'Reply' : 'Write an email',
+      (m.convo ? 'To ' + escHtml(m.to) + '<br>' : '') + (m.convo || from.length !== 1 ? '' : 'From ' + escHtml(from[0].address))) +
+    '<div class="modal-body">' +
+      (o.problem ? '<div class="banner wait"><div><b>Can\'t send yet</b><p>' + escHtml(o.problem) + '</p></div></div>' : '') +
+      (m.convo ? '' :
+        (from.length > 1 ? '<div class="form-group"><label class="form-label" for="cm-from">From</label><select class="form-input" id="cm-from">' +
+          from.map(f => '<option value="' + escHtml(f.id) + '">' + escHtml(f.address) + '</option>').join('') + '</select></div>' : '') +
+        input('cm-to', 'To', draft.to || m.to, ' type="email" placeholder="name@company.com"') +
+        input('cm-subject', 'Subject', draft.subject, ' maxlength="200"')) +
+      '<div class="form-group"><label class="form-label" for="cm-body">Message</label>' +
+        '<textarea class="form-input" id="cm-body" rows="10" maxlength="20000" oninput="keepCompose()">' + escHtml(draft.body || '') + '</textarea></div>' +
+      (!m.convo && o.footer ? '<label class="compose-foot"><input type="checkbox" id="cm-footer" checked> ' +
+        '<span>Add your address and opt-out line<br><span class="form-hint">' + escHtml(o.footer).replace(/\n/g, '<br>') + '</span></span></label>' : '') +
+      '<p class="form-hint">It goes out right away. Automatic emails waiting for this person are cancelled.</p>' +
+      '<p class="compose-error" id="cm-error" role="alert"></p>' +
+    '</div>' +
+    '<div class="modal-foot"><button class="btn btn-secondary btn-sm" onclick="closeInboxDialog()">Close</button>' +
+      '<button class="btn btn-primary btn-sm" onclick="sendCompose(this)"' + (o.problem ? ' disabled' : '') + '>Send now</button></div>';
+}
+
+function composeFields() {
+  const val = id => { const e = document.getElementById(id); return e ? e.value : ''; };
+  return {to: val('cm-to'), subject: val('cm-subject'), body: val('cm-body')};
+}
+
+function keepCompose() { _composeDrafts[_compose.convo || _compose.to] = composeFields(); }
+
+async function sendCompose(btn) {
+  const m = _compose, f = composeFields();
+  const from = document.getElementById('cm-from'), foot = document.getElementById('cm-footer');
+  const error = document.getElementById('cm-error');
+  error.textContent = '';
+  btn.disabled = true;
+  btn.textContent = 'Sending…';
+  const res = await api('/api/compose', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(m.convo ? {conversation_id: m.convo, body: f.body}
+      : {...f, footer: !!(foot && foot.checked), ...(from ? {mailbox_id: from.value} : {})}),
+  });
+  if (res && res.success) {
+    delete _composeDrafts[m.convo || m.to];
+    if (_compose === m) closeInboxDialog();
+    showToast('Email sent to ' + (m.convo ? m.to : f.to.trim()) + '.', 'success');
+    const tab = document.querySelector('.section.active');
+    if (tab && tab.id === 'person') loadPerson();
+    else if (tab && tab.id === 'conversations') loadConversations();
+    else loadOutbox();
+    return;
+  }
+  // No answer isn't a no: it may have gone out.
+  const why = failMsg(res, 'No answer from Orqad AI Reach. Check Recently sent before trying again.');
+  if (_compose !== m || !error.isConnected) { showToast(why, 'error'); return; }
+  error.textContent = why;
+  btn.disabled = false;
+  btn.textContent = 'Send now';
 }
 
 async function setConvoStatus(id, status) {
@@ -3354,7 +3804,7 @@ async function loadInboxes() {
     actions.innerHTML = '';
     el.innerHTML = emptyState(icon('inboxes'), 'Instantly sends for you',
       'Sending through several of your own inboxes works with Gmail, Microsoft 365 or SMTP. ' +
-      'Set channels.email.provider in sellbird.yaml to one of those to use it.');
+      'Choose one of those under Set up, Sending and keys.');
     return;
   }
   actions.innerHTML = '<button class="btn btn-primary" onclick="openAddInbox()">' + icon('plus') +
@@ -3461,6 +3911,13 @@ function openInbox(i) {
           '<button class="btn btn-primary" id="main-go" onclick="connectMainMailbox(\'' + kind + '\')">Sign in with ' +
           (kind === 'gmail' ? 'Google' : 'Microsoft') + '</button><div style="height:16px"></div>'
         : connectSetupNotice(kind)) + body.replace(/<div class="notice bad"><b>Not connected.<\/b>[\s\S]*?<\/div>/, '');
+    } else if (kind && (_inboxes.can_connect || {})[kind]) {
+      // A saved sign-in can stop working (Google or Microsoft rejects it)
+      // while its file is still here, so signing in again is always offered.
+      const who = kind === 'gmail' ? 'Google' : 'Microsoft';
+      body += '<div class="modal-section"><h4>Sign in again</h4><p>Use this if emails stop sending or replies stop arriving. ' +
+        'Your campaigns and settings stay as they are.</p><div id="main-status"></div>' +
+        '<button class="btn btn-secondary" id="main-go" onclick="connectMainMailbox(\'' + kind + '\')">Sign in with ' + who + ' again</button></div>';
     }
     body += '<div class="modal-section"><h4>Settings</h4><p>Your main mailbox comes from sellbird.yaml: ' +
       'its address is persona.email, its daily cap is channels.email.per_inbox_daily_cap, and pausing it pauses ' +
@@ -5060,8 +5517,8 @@ function limitsHtml(d) {
         escHtml(q.start || '') + ' to ' + escHtml(q.end || '')) +
       r('Follow-ups', 'They stop on a reply, a booked meeting or an opt-out. <code>writer.sequence_length</code>',
         d.follow_ups ? escHtml(String(d.sequence_length)) + ' emails' : 'Off') +
-      r('Catch-all addresses', 'Addresses that cannot be confirmed either way. <code>channels.email.send_to_risky</code>',
-        d.send_to_risky ? 'Sent to' : 'Not sent to') +
+      r('Who gets email', 'Change it, and the bounce limit, under <a href="#settings" onclick="goTab(\'settings\');return false">Sending and keys</a>.',
+        ({confirmed: 'Confirmed only', catch_all: 'Confirmed and catch-all', everyone: 'Everyone except known-bad'})[d.who] || '') +
       '<p class="w-f">Change these in ' + file + '. A running Orqad AI Reach picks them up on its next cycle.</p></div></section>' +
     (t ? '<section class="sec"><h2>Text limits</h2><div class="w">' +
       r('Texting', t.enabled ? 'Approved texts go out each cycle.' : 'Nothing sends while it is off.', t.enabled ? 'On' : 'Off', t.enabled ? 'good' : '') +
@@ -5249,13 +5706,13 @@ function personHtml(d) {
     if (it.email) {
       const e = it.email;
       return '<div class="thread-email"><div class="te-head">' + icon('campaigns') +
-        '<b>' + (e.kind === 'reply' ? 'Reply' : 'Email ' + escHtml(String(e.step))) + '</b><span>' + escHtml(e.subject) + '</span>' +
+        '<b>' + (e.kind === 'manual' ? 'Written by you' : e.kind === 'reply' ? 'Reply' : 'Email ' + escHtml(String(e.step))) + '</b><span>' + escHtml(e.subject) + '</span>' +
         badge(e.status) + '<span class="te-when">' + relTime(it.ts) + '</span></div>' +
         '<div class="te-body">' + escHtml(e.body) + '</div></div>';
     }
     const m = it.msg, sent = m.sender !== 'prospect';
     return '<div class="thread-msg ' + (sent ? 'sent' : 'received') + '"><div class="sender">' +
-      (sent ? 'Orqad AI Reach' : escHtml(p.first_name || 'Them')) + ' &middot; ' + relTime(m.timestamp) + '</div>' + escHtml(m.content) + '</div>';
+      (m.sender === 'you' ? 'You' : sent ? 'Orqad AI Reach' : escHtml(p.first_name || 'Them')) + ' &middot; ' + relTime(m.timestamp) + '</div>' + escHtml(m.content) + '</div>';
   }).join('');
 
   const texts = (d.texts || []).map(t => {
@@ -5289,7 +5746,8 @@ function personHtml(d) {
       '<p>' + escHtml([p.title, p.company].filter(Boolean).join(', ')) + '</p>' +
       '<p class="reach">' + [p.email ? escHtml(p.email) + emailTag(p) : '', p.phone ? escHtml(p.phone) : ''].filter(Boolean).join(' · ') + '</p></div>' +
       '<div class="tags"><span class="tag' + (STAGE_TONES[stage] ? ' ' + STAGE_TONES[stage] : '') + '">' + escHtml(stageNames()[stage]) + '</span>' +
-      '<span class="tag">' + escHtml(sourceName(sourceOf(p))) + '</span>' + badge(p.status) + '</div></div>' +
+      '<span class="tag">' + escHtml(sourceName(sourceOf(p))) + '</span>' + badge(p.status) +
+      (p.email && !optedOut && !d.suppressed ? '<button class="btn btn-primary btn-sm" onclick="openCompose({to: ' + jsq(p.email) + '})">' + icon('pen') + 'Write an email</button>' : '') + '</div></div>' +
     (d.suppressed ? '<div class="banner bad">' + icon('alert') + '<div><b>Never emailed</b><p>' +
       escHtml(own(NEVER_WORDS, d.suppressed) || d.suppressed) + '. See Set up, Opt-outs and bounces.</p></div></div>' : '') +
     '<div class="secs">' +
@@ -5765,7 +6223,8 @@ const SIGNALS_PROMPT = 'Look at what I sell in Orqad AI Reach and suggest the si
 // one primary button. Shared by Today and Set up.
 function setupSteps(data) {
   if (!data || !Array.isArray(data.checks)) return null;
-  return data.checks.filter(c => c.required || c.shown);
+  // What has to be done first, then the optional ones.
+  return data.checks.filter(c => c.required).concat(data.checks.filter(c => !c.required && c.shown));
 }
 function stepActions(c, primary) {
   const main = primary ? 'btn-primary' : 'btn-secondary';
@@ -5910,6 +6369,26 @@ async function loadCompany() {
   const o = data.offer || {}, p = data.product || {}, icp = data.icp || {}, s = data.persona || {};
   const objections = Object.entries(p.objection_responses || {});
   body.innerHTML = `
+  <div id="co-check" class="co-check" hidden></div>
+  <section class="card company-card" aria-labelledby="co-train-h" id="co-train">
+    <div class="company-card-head">
+      <h3 id="co-train-h">Learn from your website <span class="tag">Optional</span></h3>
+      <span class="hint" id="co-train-state">${data.trained ? 'Learned' : 'Optional'}</span>
+    </div>
+    <p class="desc">A shortcut: Orqad AI Reach reads your site (up to 40 pages) and fills in what you sell, who it's for,
+      the benefits, objections and competitors. Or skip it and fill in the sections below yourself.
+      Anything you typed for the sender stays as it is.</p>
+    <div class="form-row co-train-row">
+      <div class="form-group" style="margin-bottom:0">
+        <label class="form-label" for="co-train-url">Your website</label>
+        <input class="form-input" id="co-train-url" type="url" inputmode="url" placeholder="https://yourcompany.com"
+               value="${ce(data.website ? (/^https?:/i.test(data.website) ? data.website : 'https://' + data.website) : '')}">
+      </div>
+      <button class="btn btn-primary" id="co-train-btn" type="button" onclick="startTraining()">${data.trained ? 'Read it again' : 'Read my website'}</button>
+      <button class="btn" id="co-train-stop" type="button" onclick="stopTraining()" hidden>Stop</button>
+    </div>
+    <div id="co-train-progress" class="co-train-progress" hidden></div>
+  </section>
   <section class="card company-card" aria-labelledby="co-offer-h">
     <div class="company-card-head">
       <h3 id="co-offer-h">Your offer</h3>
@@ -5974,6 +6453,8 @@ async function loadCompany() {
         <input class="form-input" id="co-s-name" value="${ce(s.name)}"></div>
       <div class="form-group"><label class="form-label" for="co-s-role">Role</label>
         <input class="form-input" id="co-s-role" value="${ce(s.role)}"></div>
+      <div class="form-group"><label class="form-label" for="co-s-company">Company name <span class="hint">your business, as prospects see it</span></label>
+        <input class="form-input" id="co-s-company" value="${ce(s.company === 'Your Company' ? '' : s.company)}" placeholder="e.g. DevMate Solutions"></div>
     </div>
     <div class="form-group"><label class="form-label" for="co-s-tone">Tone</label>
       <input class="form-input" id="co-s-tone" value="${ce(s.tone)}"></div>
@@ -6011,9 +6492,15 @@ async function loadCompany() {
       <span class="hint">From training. Retrain with <code>sellbird train &lt;url&gt;</code></span></div>
     ${data.knowledge ? `<details class="company-learned"><summary>Product knowledge</summary><pre>${ce(data.knowledge)}</pre></details>` : ''}
     ${data.competitors ? `<details class="company-learned"><summary>Competitors</summary><pre>${ce(data.competitors)}</pre></details>` : ''}
-  </section>` : ''}`;
+  </section>` : ''}
+  <div class="co-savebar">
+    <span class="desc" id="co-savebar-note">Saves every section on this page, then checks what's still missing.</span>
+    <button class="btn btn-primary" id="co-saveall-btn" type="button" onclick="saveAllCompany()">Save all and check</button>
+  </div>`;
   _offerIdeas = (o.entry_ideas || []).map(x => ({offer: x}));
   renderOfferIdeas();
+  checkCompany();
+  pollTraining();
   const badge = document.getElementById('nav-company');
   if (badge) badge.textContent = o.proposed ? '1' : '';
 }
@@ -6032,7 +6519,7 @@ function addObjection() {
   box.insertAdjacentHTML('beforeend', objectionRow('', '', box.children.length));
 }
 
-async function saveCompanySection(section, objectionsOnly) {
+async function saveCompanySection(section, objectionsOnly, quiet) {
   const v = id => document.getElementById(id).value;
   let fields;
   if (section === 'product' && objectionsOnly) {
@@ -6049,17 +6536,149 @@ async function saveCompanySection(section, objectionsOnly) {
     fields = {industries: splitLines(v('co-i-industries')), titles: splitLines(v('co-i-titles')),
               company_size: v('co-i-size'), geography: splitLines(v('co-i-geo'))};
   } else if (section === 'persona') {
-    fields = {name: v('co-s-name'), role: v('co-s-role'), tone: v('co-s-tone')};
+    fields = {name: v('co-s-name'), company: v('co-s-company'), role: v('co-s-role'), tone: v('co-s-tone')};
   } else if (section === 'compliance') {
     fields = {postal_address: v('co-c-address'), opt_out_line: v('co-c-optout')};
   } else if (section === 'offer') {
     fields = {booking_url: v('co-o-booking').trim()};
-    if (fields.booking_url && !/^https:\/\//i.test(fields.booking_url)) { showToast('A booking link starts with https://', 'error'); return; }
+    if (fields.booking_url && !/^https:\/\//i.test(fields.booking_url)) {
+      if (quiet) return {success: false, message: 'A booking link starts with https://'};
+      showToast('A booking link starts with https://', 'error'); return;
+    }
   }
   const r = await api('/api/company', {method: 'POST', headers: {'Content-Type': 'application/json'},
                                        body: JSON.stringify({section, fields})});
-  if (r && r.success) showToast(r.message, 'success');
+  if (quiet) return r || {success: false, message: 'Couldn\'t reach the dashboard.'};
+  if (r && r.success) { showToast(r.message, 'success'); checkCompany(); }
   else showToast((r && r.message) || 'Couldn\'t save.', 'error');
+}
+
+// ── Save all and check ──
+const _SECTION_NAMES = {product: 'What you sell', icp: 'Who you sell to', persona: 'Who it\'s from',
+                        compliance: 'Postal address and opt-out', offer: 'Booking link', objections: 'Objections',
+                        entry: 'Your offer'};
+
+async function saveAllCompany() {
+  const btn = document.getElementById('co-saveall-btn');
+  const note = document.getElementById('co-savebar-note');
+  btn.disabled = true; btn.textContent = 'Saving...';
+  const failed = [];
+  const jobs = [['product'], ['icp'], ['persona'], ['compliance'], ['offer']];
+  if (document.querySelector('.company-objection')) jobs.push(['product', true, 'objections']);
+  for (const [section, objections, label] of jobs) {
+    if (section === 'offer' && !document.getElementById('co-o-booking')) continue;
+    const r = await saveCompanySection(section, objections, true);
+    if (!r || !r.success) failed.push((_SECTION_NAMES[label || section]) + ': ' + ((r && r.message) || 'not saved'));
+  }
+  const entryEl = document.getElementById('offer-entry');
+  const savedEntry = ((_company || {}).offer || {}).entry || '';
+  if (entryEl && entryEl.value.trim() !== savedEntry.trim()) {
+    const r = await api('/api/offer', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                       body: JSON.stringify({entry: entryEl.value.trim()})});
+    if (!r || !r.success) failed.push(_SECTION_NAMES.entry + ': ' + ((r && r.message) || 'not saved'));
+    else if (_company && _company.offer) _company.offer.entry = entryEl.value.trim();
+  }
+  btn.disabled = false; btn.textContent = 'Save all and check';
+  if (failed.length) showToast('Some sections weren\'t saved: ' + failed.join(' · '), 'error');
+  const gaps = await checkCompany(true);
+  if (!failed.length) {
+    const required = (gaps || []).filter(g => g.required).length;
+    showToast(required ? 'Saved. ' + required + ' thing' + (required === 1 ? '' : 's') + ' still missing, listed at the top.'
+                       : 'Saved. Your company is complete.', required ? 'info' : 'success');
+    note.textContent = 'Saved ' + new Date().toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}) + '.';
+  }
+}
+
+async function checkCompany(scroll) {
+  const box = document.getElementById('co-check');
+  if (!box) return null;
+  const r = await api('/api/company/check');
+  if (!r || r.error) { box.hidden = true; return null; }
+  const gaps = r.gaps || [];
+  const item = g => `<li><button type="button" class="co-gap" onclick="jumpToField('${ce(g.field)}')">
+      <span class="tag ${g.required ? 'bad' : 'wait'}">${g.required ? 'Needed' : 'Recommended'}</span>
+      <span>${ce(g.label)}</span></button></li>`;
+  box.className = 'co-check ' + (r.complete ? 'ok' : 'missing');
+  box.innerHTML = r.complete && !gaps.length
+    ? '<p><strong>Everything is filled in.</strong> Orqad AI Reach has what it needs to write your emails.</p>'
+    : `<p><strong>${r.complete ? 'Ready to write emails.' : 'Still missing before Orqad AI Reach can write your emails:'}</strong>
+       ${r.complete ? 'A few things would make them better:' : ''}</p><ul>${gaps.map(item).join('')}</ul>`;
+  box.hidden = false;
+  if (scroll) box.scrollIntoView({behavior: 'smooth', block: 'start'});
+  return gaps;
+}
+
+function jumpToField(id) {
+  if (!id) { goTab('inboxes'); return; }
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.scrollIntoView({behavior: 'smooth', block: 'center'});
+  setTimeout(() => el.focus({preventScroll: true}), 300);
+}
+
+// ── Learn from your website ──
+let _trainTimer = null;
+
+async function startTraining() {
+  const url = document.getElementById('co-train-url').value.trim();
+  if (!url) { showToast('Enter your website first.', 'error'); document.getElementById('co-train-url').focus(); return; }
+  const btn = document.getElementById('co-train-btn');
+  btn.disabled = true;
+  const r = await api('/api/company/train', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                             body: JSON.stringify({url})});
+  if (!r || !r.success) {
+    btn.disabled = false;
+    const stale = r && r.detail === 'Not Found';
+    showToast(stale ? 'The dashboard server is out of date. Restart it (Ctrl+C, then sellbird dashboard --port 5556) and try again.'
+                    : (r && r.message) || 'Couldn\'t start reading your website.', 'error');
+    return;
+  }
+  showToast(r.message, 'success');
+  renderTraining(r);
+  pollTraining();
+}
+
+function renderTraining(t) {
+  const btn = document.getElementById('co-train-btn');
+  const box = document.getElementById('co-train-progress');
+  const state = document.getElementById('co-train-state');
+  if (!btn || !box) return;
+  btn.disabled = !!t.running;
+  btn.textContent = t.running ? 'Reading...' : (t.trained ? 'Read it again' : 'Read my website');
+  const stop = document.getElementById('co-train-stop');
+  if (stop) { stop.hidden = !t.running; stop.disabled = false; stop.textContent = 'Stop'; }
+  if (state) state.textContent = t.running ? 'Reading ' + (t.url || 'your website') + '...'
+    : t.trained ? 'Learned' + (t.trained_at ? ' ' + t.trained_at.replace('T', ' at ') : '') : 'Optional';
+  if (!t.running && t.exit_code === null) { box.hidden = true; return; }
+  const stopped = !t.running && t.exit_code === 'stopped';
+  const failed = !t.running && !stopped && t.exit_code !== 0;
+  box.hidden = false;
+  box.className = 'co-train-progress' + (failed ? ' failed' : '');
+  if (stopped) { box.innerHTML = '<p><strong>Stopped.</strong> Nothing was changed: reading only saves when it finishes. Read it again any time.</p>'; return; }
+  box.innerHTML = (t.running ? '<p><span class="spin" aria-hidden="true"></span> Reading your website and learning your product. Keep this page open or come back later.</p>'
+      : stopped ? '<p><strong>Stopped.</strong> Nothing was changed: reading only saves when it finishes.</p>'
+      : failed ? '<p><strong>It didn\'t finish.</strong> The last lines it wrote are below.</p>'
+      : '<p><strong>Done.</strong> Your product details below were refreshed from your website.</p>') +
+    ((t.log || []).length ? '<pre>' + ce(t.log.join('\n')) + '</pre>' : '');
+}
+
+async function stopTraining() {
+  const stop = document.getElementById('co-train-stop');
+  if (stop) { stop.disabled = true; stop.textContent = 'Stopping...'; }
+  clearTimeout(_trainTimer);
+  const r = await api('/api/company/train/stop', {method: 'POST'});
+  if (r && r.success) { showToast(r.message, 'success'); renderTraining(r); }
+  else { showToast((r && r.message) || 'Couldn\'t stop it.', 'error'); pollTraining(); }
+}
+
+async function pollTraining() {
+  clearTimeout(_trainTimer);
+  const t = await api('/api/company/train');
+  if (!t) return;
+  const wasRunning = document.getElementById('co-train-btn')?.disabled;
+  renderTraining(t);
+  if (t.running) { _trainTimer = setTimeout(pollTraining, 3000); return; }
+  if (wasRunning && t.exit_code === 0) { await loadCompany(); renderTraining(t); }
 }
 
 function renderOfferIdeas() {

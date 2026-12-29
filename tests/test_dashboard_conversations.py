@@ -204,7 +204,7 @@ def _render_actions(convo):
     source = (Path(__file__).resolve().parent.parent / "sellbird" / "web" / "app.js").read_text(encoding="utf-8")
     parts = []
     for pattern in (r"^function escHtml\(.*?^}\n", r"^function jsq\(.*?^}\n",
-                    r"^function icon\(.*?^}\n", r"^function convoActions\(.*?^}\n"):
+                    r"^function icon\(.*?^}\n", r"^function replyBtn\(.*?^}\n", r"^function convoActions\(.*?^}\n"):
         match = re.search(pattern, source, re.S | re.M)
         assert match, pattern
         parts.append(match.group(0))
@@ -216,10 +216,10 @@ def _render_actions(convo):
 def test_an_escalation_from_someone_who_opted_out_cant_be_handed_back():
     html = _render_actions({"id": "c1", "status": "needs_human", "prospect_status": "opted_out",
                             "prospect_id": "p1", "prospect_email": "i@x.test"})
-    assert "Opted out, and Sellbird handed this to you" in html
-    assert "Hand back to Sellbird" not in html
+    assert "Opted out, and Orqad AI Reach handed this to you" in html
+    assert "Hand back to Orqad AI Reach" not in html
     assert "Close</button>" in html and "Why opted out?" in html
-    # Anyone else's escalation can still go back to Sellbird.
+    # Anyone else's escalation can still go back to Orqad AI Reach.
     html = _render_actions({"id": "c2", "status": "needs_human", "prospect_status": "replied",
                             "prospect_id": "p2", "prospect_email": "b@x.test"})
-    assert "Hand back to Sellbird" in html and "Why opted out?" not in html
+    assert "Hand back to Orqad AI Reach" in html and "Why opted out?" not in html

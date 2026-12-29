@@ -116,6 +116,8 @@
 
   <div id="today-kpis"><div class="stats"><div class="stat ph"><span>&nbsp;</span><div class="stat-main"><b class="v">&nbsp;</b></div><span>&nbsp;</span></div><div class="stat ph"><span>&nbsp;</span><div class="stat-main"><b class="v">&nbsp;</b></div><span>&nbsp;</span></div><div class="stat ph"><span>&nbsp;</span><div class="stat-main"><b class="v">&nbsp;</b></div><span>&nbsp;</span></div><div class="stat ph"><span>&nbsp;</span><div class="stat-main"><b class="v">&nbsp;</b></div><span>&nbsp;</span></div></div></div>
 
+  <div id="today-now" aria-live="polite"></div>
+
   <div class="secs one today-secs" id="today-secs">
     <section class="sec" id="today-setup-sec" hidden>
       <h2>Finish setting up <span class="h-right" id="today-setup-count"></span></h2>
@@ -435,6 +437,7 @@
     <div><h1 tabindex="-1">People</h1><p>Everyone Orqad AI Reach has found, how sure it is of their address, and where each one stands.</p></div>
     <div class="page-actions">
       <a class="lookfor" id="people-signals" href="#signals" onclick="goTab('signals');return false"><span>Looking for</span><svg class="icon chev" aria-hidden="true"><use href="#i-chevron"/></svg></a>
+      <button class="btn btn-primary btn-sm" onclick="openImport()"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Upload leads</button>
       <button class="btn btn-secondary btn-sm" onclick="downloadCsv('/api/export/prospects.csv', 'prospects.csv', this)"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Export deliverable</button>
       <button class="btn btn-ghost btn-sm" onclick="downloadCsv('/api/export/prospects.csv?all=true', 'prospects-all.csv', this)">Export all</button>
     </div>
@@ -500,32 +503,42 @@
 
 <!-- Settings -->
 <div id="settings" class="section">
-  <div class="section-head"><div><h1 tabindex="-1">Sending and keys</h1><p>Credentials are stored locally in <code>.env</code> and never sent anywhere except the services themselves.</p></div></div>
+  <div class="section-head"><div><h1 tabindex="-1">Sending and keys</h1><p>Choose the email you send from. Passwords and keys stay on this computer.</p></div></div>
 
   <div class="subhead">Sending</div>
   <div id="sending-mode-card"></div>
+  <div id="reach-card"></div>
 
-  <div class="subhead">Email provider <span class="hint">Active: <b id="active-provider">…</b>. Set <code>channels.email.provider</code> in <code>sellbird.yaml</code> to gmail, microsoft, smtp or instantly</span></div>
+  <div class="subhead">Email provider <span class="hint">Now sending with: <b id="active-provider">…</b></span></div>
+  <div class="segmented" id="provider-pick" role="group" aria-label="Which email do you send from?">
+    <button type="button" data-p="gmail" onclick="pickProvider('gmail')">Gmail</button>
+    <button type="button" data-p="microsoft" onclick="pickProvider('microsoft')">Outlook / Microsoft 365</button>
+    <button type="button" data-p="smtp" onclick="pickProvider('smtp')">Zoho or other email</button>
+    <button type="button" data-p="instantly" onclick="pickProvider('instantly')">Instantly</button>
+  </div>
   <div class="card">
-    <div class="settings-row">
+    <div class="settings-row" data-provider="gmail">
       <div>
         <h3>Gmail / Google Workspace <span class="tag accent">Recommended</span> <span id="gmail-status" class="email-tag"></span></h3>
-        <p class="desc">Use a mailbox on a dedicated secondary domain. Create an OAuth client (type "Desktop app") in Google Cloud Console → Gmail API, paste the id and secret, save, then sign in under Set up, Inboxes (or run <code>sellbird gmail auth</code>).</p>
+        <p class="desc">Use a mailbox on a separate domain kept for outreach, not your main one.</p>
+        <button class="btn btn-secondary btn-sm" id="gmail-signin" onclick="useAndSignIn('gmail')" hidden>Sign in with Google</button>
       </div>
-      <div class="fields">
+      <details class="more-fields fields" id="gmail-app">
+        <summary>Google app details (set up once)</summary>
+        <p class="desc">In Google Cloud Console, turn on the Gmail API and create an OAuth client of type "Desktop app". Paste its ID and secret here.</p>
         <div class="form-group"><label class="form-label" for="gmail-id">Client ID</label>
           <input type="text" class="form-input" id="gmail-id" placeholder="xxxx.apps.googleusercontent.com" autocomplete="off"></div>
         <div class="form-group"><label class="form-label" for="gmail-secret">Client secret</label>
           <div class="with-btn"><input type="password" class="form-input" id="gmail-secret" placeholder="Enter client secret" autocomplete="off">
             <button class="btn btn-secondary" onclick="toggleVisibility('gmail-secret')">Show</button></div></div>
-        <button class="btn btn-primary btn-sm" onclick="saveGmail()">Save Gmail</button>
-      </div>
+        <button class="btn btn-primary btn-sm" onclick="saveGmail()">Save and use Gmail</button>
+      </details>
     </div>
 
-    <div class="settings-row">
+    <div class="settings-row" data-provider="smtp">
       <div>
-        <h3>SMTP + IMAP mailbox</h3>
-        <p class="desc">Any real mailbox (AgentMail, Fastmail, a Workspace app password). IMAP defaults to the SMTP host and login if left blank.</p>
+        <h3>Zoho or any other mailbox</h3>
+        <p class="desc">Your provider's help page lists these under "SMTP". Use an app password if it offers one. Zoho: <code>smtp.zoho.com</code>, port 587, and <code>imap.zoho.com</code> for reading replies.</p>
       </div>
       <div class="fields">
         <div class="form-row">
@@ -554,25 +567,25 @@
               <button class="btn btn-secondary" onclick="toggleVisibility('imap-pass')">Show</button></div></div>
           <label class="check-line"><input type="checkbox" id="imap-same-pass"> Use the SMTP password for IMAP</label>
         </details>
-        <button class="btn btn-primary btn-sm" onclick="saveSmtp()">Save SMTP</button>
+        <button class="btn btn-primary btn-sm" onclick="saveSmtp()">Save and use this email</button>
       </div>
     </div>
 
-    <div class="settings-row">
+    <div class="settings-row" data-provider="microsoft">
       <div>
         <h3>Microsoft 365 / Outlook <span id="m365-status" class="email-tag"></span></h3>
-        <p class="desc">Microsoft turned off password sign-in for IMAP, so Outlook mailboxes connect with OAuth. In <a href="https://entra.microsoft.com" target="_blank" rel="noopener noreferrer">Entra</a> → App registrations, register an app for your organization only and add the redirect URI <code>http://localhost:8766</code> as "Public client/native". Paste both IDs here, save, then sign in under Set up, Inboxes (or run <code>sellbird microsoft auth</code>). No client secret is needed.</p>
+        <p class="desc">Microsoft turned off password sign-in for IMAP, so Outlook mailboxes connect with OAuth. In <a href="https://entra.microsoft.com" target="_blank" rel="noopener noreferrer">Entra</a> → App registrations, register an app for your organization only and add the redirect URI <code>http://localhost:8766</code> as "Public client/native". Paste both IDs here, save, then sign in under Inboxes. No client secret is needed.</p>
       </div>
       <div class="fields">
         <div class="form-group"><label class="form-label" for="m365-client">Application (client) ID</label>
           <input type="text" class="form-input" id="m365-client" placeholder="00000000-0000-0000-0000-000000000000" autocomplete="off"></div>
         <div class="form-group"><label class="form-label" for="m365-tenant">Directory (tenant) ID</label>
           <input type="text" class="form-input" id="m365-tenant" placeholder="00000000-0000-0000-0000-000000000000" autocomplete="off"></div>
-        <button class="btn btn-primary btn-sm" onclick="saveMicrosoft()">Save Microsoft 365</button>
+        <button class="btn btn-primary btn-sm" onclick="saveMicrosoft()">Save and use Microsoft 365</button>
       </div>
     </div>
 
-    <div class="settings-row">
+    <div class="settings-row" data-provider="instantly">
       <div>
         <h3>Instantly <span class="tag">Legacy</span></h3>
         <p class="desc">Get your API key from <a href="https://app.instantly.ai/app/settings/integrations" target="_blank" rel="noopener">Instantly Settings → Integrations</a> (Growth plan or higher for API).</p>
@@ -583,17 +596,17 @@
             <button class="btn btn-secondary" onclick="toggleVisibility('instantly-key')">Show</button>
             <button class="btn btn-secondary" onclick="testInstantly()">Test</button></div>
           <div id="instantly-test-result"></div></div>
-        <button class="btn btn-primary btn-sm" onclick="saveInstantly()">Save Instantly</button>
+        <button class="btn btn-primary btn-sm" onclick="saveInstantly()">Save and use Instantly</button>
       </div>
     </div>
   </div>
 
-  <div class="subhead">Email verification <span class="hint">Strongly recommended</span></div>
+  <div class="subhead">Confirm more addresses <span class="hint">Optional</span></div>
   <div class="card">
     <div class="settings-row">
       <div>
         <h3>Verifiers</h3>
-        <p class="desc">Add at least one so found emails get verified. Without any, addresses stay <span class="email-tag guess" style="margin:0">guess</span> and are never sent.</p>
+        <p class="desc">Addresses are already checked for free by asking each company's mail server. A key confirms some of the ones whose servers won't say. People whose address can't be confirmed are never emailed.</p>
         <div id="verify-recommended" class="rec"></div>
       </div>
       <div class="fields">

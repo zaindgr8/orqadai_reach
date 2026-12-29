@@ -40,7 +40,7 @@ ENV PATH="/home/sellbird/.local/bin:${PATH}"
 
 # Claude Code CLI, installed as the runtime user so ~/.local/bin is correct.
 # Download separately so fetch failures cannot be hidden by a shell pipeline.
-# Fail the build if installation or Sellbird's CLI isolation check fails.
+# Fail the build if installation or Orqad Reach's CLI isolation check fails.
 RUN installer="$(mktemp)" \
     && curl -fsSL https://claude.ai/install.sh -o "$installer" \
     && bash "$installer" \

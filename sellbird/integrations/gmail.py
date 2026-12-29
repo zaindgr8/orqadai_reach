@@ -6,14 +6,15 @@ Setup (one-time):
    type "Desktop app". Put its id/secret in .env as GMAIL_CLIENT_ID /
    GMAIL_CLIENT_SECRET.
 3. Run ``sellbird gmail auth`` — opens a browser, stores the refresh token
-   in data/gmail_token.json. Done: Sellbird can send and read.
+   in data/gmail_token.json. Done: Orqad Reach can send and read.
 
 Deliverability notes: use a mailbox on a dedicated SECONDARY domain (never
 your main one), configure SPF/DKIM/DMARC, ramp volume slowly, and watch
-Google Postmaster Tools. Sellbird's outbox pacing + kill switches handle the
+Google Postmaster Tools. Orqad Reach's outbox pacing + kill switches handle the
 rest.
 """
 
+import asyncio
 import base64
 import codecs
 import json
@@ -41,7 +42,7 @@ from sellbird.integrations.mail_provider import (
 )
 from sellbird.integrations.signature import SignatureError, load_signature, set_body
 
-logger = logging.getLogger("sellbird.gmail")
+logger = logging.getLogger("orqad_reach.gmail")
 
 TOKEN_FILE = PROJECT_ROOT / "data" / "gmail_token.json"
 API_BASE = "https://gmail.googleapis.com/gmail/v1/users/me"
@@ -151,19 +152,35 @@ class GmailProvider(MailProvider):
             return None
         # Why there's no token, for whoever asked (get_replies says it).
         unreachable = ("couldn't reach Google to refresh the Gmail sign-in{}; "
-                       "Sellbird tries again next cycle.")
-        try:
-            async with self._client() as client:
-                resp = await client.post(TOKEN_URL, data={
-                    "client_id": self.client_id,
-                    "client_secret": self.client_secret,
-                    "refresh_token": stored["refresh_token"],
-                    "grant_type": "refresh_token",
-                })
-        except httpx.HTTPError as e:
-            logger.error(f"Gmail token refresh failed: {e}")
-            self._token_problem = unreachable.format(f" ({type(e).__name__})")
-            return None
+                       "Orqad Reach tries again next cycle.")
+        # Transient network failures (ConnectError, timeouts, Google 5xx)
+        # retry with backoff inside the cycle: one blip must not hold
+        # sending until the next cycle. Auth rejections (4xx) never retry.
+        resp = None
+        for attempt in range(3):
+            try:
+                async with self._client() as client:
+                    resp = await client.post(TOKEN_URL, data={
+                        "client_id": self.client_id,
+                        "client_secret": self.client_secret,
+                        "refresh_token": stored["refresh_token"],
+                        "grant_type": "refresh_token",
+                    })
+            except httpx.HTTPError as e:
+                if attempt == 2:
+                    logger.error(f"Gmail token refresh failed after 3 attempts: {e}")
+                    self._token_problem = unreachable.format(f" ({type(e).__name__})")
+                    return None
+                logger.warning(
+                    f"Gmail token refresh attempt {attempt + 1} failed ({type(e).__name__}); retrying")
+                await asyncio.sleep(2 * (attempt + 1) ** 2)
+                continue
+            if resp.status_code >= 500 and attempt < 2:
+                logger.warning(
+                    f"Gmail token refresh HTTP {resp.status_code}; retrying")
+                await asyncio.sleep(2 * (attempt + 1) ** 2)
+                continue
+            break
         if resp.status_code in (400, 401, 403):
             fix = ("Connect this inbox again." if self._tokens
                    else "Run 'sellbird gmail auth'.")
@@ -266,6 +283,9 @@ class GmailProvider(MailProvider):
 
         data = await self._request("POST", "/messages/send", sending=True, json=payload)
         if data is None:
+            if self._token_problem:
+                # No token, so no request was made (a token clears this).
+                return SendResult(ok=False, signed_out=True, error=self._token_problem)
             return SendResult(ok=False, error="gmail send failed")
 
         # Fetch the assigned RFC Message-ID for bounce/thread matching later.
@@ -420,6 +440,7 @@ class GmailProvider(MailProvider):
             raise GmailError(f"history has more than {MAX_INBOX_PAGES} pages; "
                              "refusing a partial read")
         out, done = [], set()
+        todo = []
         for msg_id, moved_in in wanted:
             if msg_id in done:
                 continue
@@ -429,11 +450,20 @@ class GmailProvider(MailProvider):
                 # say, in the trash.
                 self._read_cache.pop(msg_id, None)
                 self._label_cache.pop(msg_id, None)
-            got = await self._fetch(msg_id, "history")
+            todo.append((msg_id, moved_in))
+        # Fetch in parallel: a busy mailbox's week fetched one message at a
+        # time outran the heartbeat's cycle timeout, so sending was held
+        # cycle after cycle with no error to show. Order is preserved.
+        sem = asyncio.Semaphore(8)
+        async def _one(mid):
+            async with sem:
+                return await self._fetch(mid, "history")
+        fetched = await asyncio.gather(*[_one(mid) for mid, _ in todo])
+        for (msg_id, moved_in), got in zip(todo, fetched):
             if got is _GONE:
                 continue
             msg, labels = got
-            # Sellbird's own mail and drafts aren't replies; a message added
+            # Orqad Reach's own mail and drafts aren't replies; a message added
             # outside the inbox counts once it's moved in (labelsAdded).
             if labels & _NOT_REPLIES or (not moved_in and "INBOX" not in labels):
                 continue
@@ -459,6 +489,7 @@ class GmailProvider(MailProvider):
             messages = listing.get("messages", [])
             if not isinstance(messages, list):
                 raise GmailError(f"inbox page {page}: messages is not a list")
+            page_ids = []
             for stub in messages:
                 msg_id = stub.get("id") if isinstance(stub, dict) else None
                 if not isinstance(msg_id, str) or not msg_id:
@@ -466,7 +497,14 @@ class GmailProvider(MailProvider):
                 if msg_id in seen_ids:
                     continue
                 seen_ids.add(msg_id)
-                got = await self._fetch(msg_id, f"inbox page {page}")
+                page_ids.append(msg_id)
+            # Parallel fetch (see _read_history): sequential fetching of a
+            # busy mailbox's week timed out the whole cycle and held sends.
+            sem = asyncio.Semaphore(8)
+            async def _one(mid):
+                async with sem:
+                    return await self._fetch(mid, f"inbox page {page}")
+            for got in await asyncio.gather(*[_one(mid) for mid in page_ids]):
                 if got is _GONE:          # deleted since the listing
                     continue
                 if got[0]:
@@ -546,7 +584,7 @@ class GmailProvider(MailProvider):
                     charset = "utf-8"
             except (LookupError, ValueError, TypeError):   # unknown, or a null in the name
                 charset = "utf-8"
-            # Sellbird keeps 5,000 characters of a body; decode no further than
+            # Orqad Reach keeps 5,000 characters of a body; decode no further than
             # that could need.
             raw = raw[:MAX_DECODE_BYTES]
             try:
@@ -641,7 +679,7 @@ def run_auth_flow(client_id: str, client_secret: str, *,
             self.send_header("Content-Type", "text/html")
             self.end_headers()
             self.wfile.write(
-                b"<h2>Sellbird is connected to Gmail.</h2>You can close this tab.")
+                b"<h2>Orqad Reach is connected to Gmail.</h2>You can close this tab.")
             done.set()
 
         def log_message(self, *args):
@@ -675,7 +713,7 @@ def run_auth_flow(client_id: str, client_secret: str, *,
         return False
     data = resp.json()
     if not data.get("refresh_token"):
-        print("  Google returned no refresh token. Remove Sellbird from your"
+        print("  Google returned no refresh token. Remove Orqad Reach from your"
               " account's third-party access list and retry.")
         return False
     record = {

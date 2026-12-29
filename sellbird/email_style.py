@@ -1,4 +1,4 @@
-"""Hard style rules for every email Sellbird writes.
+"""Hard style rules for every email Orqad Reach writes.
 
 The writer prompt asks for these, and a model still slips. These checks are
 code, so a slip never reaches a prospect: the Writer sends a failing draft
@@ -8,11 +8,11 @@ edit that breaks them.
 
 Two kinds of rule:
 
-- **Always** (every email Sellbird writes, cold or reply): no em or en
+- **Always** (every email Orqad Reach writes, cold or reply): no em or en
   dashes or a spaced hyphen used as one, no exclamation marks, no
   formatting, none of the phrases that mark an email as AI-written or
   salesy.
-- **Cold email shape** (Sellbird's built-in shape only; operator email
+- **Cold email shape** (Orqad Reach's built-in shape only; operator email
   rules replace it): a word cap per step, one question at most, and an
   opening that isn't about the sender.
 
@@ -137,7 +137,7 @@ def _first_line(body: str) -> str:
 
 def style_problems(subject: str, body: str, *, kind: str = "cold", step: int = 1,
                    names=(), shape: bool = True, last: bool | None = None) -> list[str]:
-    """Why this email breaks Sellbird's writing rules, or [] when it doesn't.
+    """Why this email breaks Orqad Reach's writing rules, or [] when it doesn't.
 
     kind: "cold" for a sequence email, "reply" for an answer to someone.
     step: the sequence step, for the word cap.
@@ -191,6 +191,36 @@ _SIGN_OFF_RE = re.compile(
     r"^(?:best|best wishes|thanks|thank you|thanks again|many thanks|cheers|regards|best regards|"
     r"kind regards|warm regards|warmly|talk soon|speak soon|all the best|sincerely|take care)[,.]?$",
     re.IGNORECASE)
+
+
+def with_full_sign_off(body: str, name: str, role: str = "", company: str = "") -> str:
+    """``body`` with its first-name sign-off (the last line) swapped for the
+    sender's full name, then "Role, Company" on the next line. Plain text,
+    no links. A body that doesn't end in the first name is left as it is."""
+    full = " ".join((name or "").split())
+    if not full or " " not in full:
+        return body
+    first = full.split(" ")[0]
+    text = (body or "").rstrip()
+    lines = text.split("\n")
+    if not lines or lines[-1].strip().rstrip(",.").lower() != first.lower():
+        return body
+    if company.strip().lower() == "your company":
+        company = ""
+    title = ", ".join(x.strip() for x in (role, company) if x and x.strip())
+    lines[-1] = full + ("\n" + title if title else "")
+    return "\n".join(lines)
+
+
+def full_sign_off(config, body: str) -> str:
+    """``body`` as it leaves: with channels.email.signature.sign_off set to
+    "full", signed with the sender's full name and title."""
+    settings = getattr(getattr(getattr(config, "channels", None), "email", None), "signature", None)
+    if getattr(settings, "sign_off", "first") != "full":
+        return body
+    persona = getattr(config, "persona", None)
+    return with_full_sign_off(body, getattr(persona, "name", "") or "",
+                              getattr(persona, "role", "") or "", getattr(persona, "company", "") or "")
 
 
 def with_sign_off(body: str, name: str) -> str:

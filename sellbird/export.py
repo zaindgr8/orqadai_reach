@@ -2,7 +2,7 @@
 
 Produces a CSV that drops straight into Instantly, Smartlead, or any
 sequencer (email / first_name / last_name / company_name / personalization
-columns), plus Sellbird's own quality columns (score, email_status, signals)
+columns), plus Orqad Reach's own quality columns (score, email_status, signals)
 so a human can eyeball what they're getting.
 """
 
@@ -13,7 +13,7 @@ import logging
 from sellbird.gate import do_not_contact_match
 from sellbird.state import StateManager
 
-logger = logging.getLogger("sellbird.export")
+logger = logging.getLogger("orqad_reach.export")
 
 # Column order chosen so the file imports cleanly into cold-email tools
 # without remapping; extra columns are simply available as custom variables.

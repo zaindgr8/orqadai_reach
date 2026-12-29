@@ -6,7 +6,7 @@ Two files, both plain text.
 
 **`.env`** — credentials. Every variable documented inline with where to get it. The only required one is a mail provider; everything else is optional.
 
-**`sellbird.yaml`** — who Sellbird is and who it sells to:
+**`sellbird.yaml`** — who Orqad Reach is and who it sells to:
 
 ```yaml
 persona:      { name, company, role, email, tone }
@@ -14,7 +14,7 @@ product:      { name, description, pricing, key_benefits, objection_responses, o
 icp:          { industries, titles, company_size, geography, hiring_signals, geo_coordinates }
 channels:
   email:      { provider: gmail | microsoft | smtp | instantly, max_daily_sends, per_inbox_daily_cap,
-                require_approval, send_to_risky, min_write_score, max_bounce_rate, follow_ups, warmup, send_window, signature }
+                require_approval, send_to_risky, send_to_guess, min_write_score, max_bounce_rate, follow_ups, warmup, send_window, signature }
 usage:        { max_daily_claude_percent, heartbeat_interval_minutes, quiet_hours }
 brain:        { provider: claude | codex, model, reasoning_effort }   # optional; claude by default
 writer:       { humanizer, site_facts, require_tip }   # optional; humanizer true adds one editing pass per batch using ~/.claude/skills/humanizer/SKILL.md
@@ -52,7 +52,7 @@ sellbird status                # pipeline summary
 sellbird usage                 # active provider's quota + per-agent tokens
 sellbird outbox                # review queued email
 sellbird export                # deliverable prospects → CSV
-sellbird import people.csv     # bring your own list in; checks each address, emails nobody
+sellbird import people.csv     # bring your own list in (or People, Upload leads); checks each address, emails nobody
 sellbird leads [add --email ...]  # leads that came to you; add records one (docs/inbound-leads.md)
 sellbird mentions [watch TERM|check]  # brand mentions: what was found; watch a term; search now (docs/mentions.md)
 sellbird social [on|off PLAYBOOK|approve|skip ID]  # social playbooks and post drafts (docs/social.md)
@@ -63,10 +63,10 @@ sellbird suppressions [add|remove <value>]  # addresses and domains never emaile
 sellbird inboxes list|connect|test|pause|resume|cap|name|remove|use  # several sending inboxes
 sellbird tray                  # menu-bar (macOS) / tray (Windows) icon; --status prints the state
 sellbird autostart install|uninstall|status  # start the tray at login
-sellbird connect [claude|claude-desktop|codex]  # add Sellbird to your agents (all found, by default)
+sellbird connect [claude|claude-desktop|codex]  # add Orqad Reach to your agents (all found, by default)
 sellbird mcp install [claude|claude-desktop|codex]  # the same for one agent
 sellbird warmup [domain]       # is the sending domain ready? (SPF/DKIM/DMARC, age, blocklists, warmup)
-sellbird trulyinbox connect    # connect TrulyInbox so Sellbird reads the mailbox's warmup
+sellbird trulyinbox connect    # connect TrulyInbox so Orqad Reach reads the mailbox's warmup
 sellbird retry-writes          # retry prospects the Writer gave up on
 sellbird gmail auth            # one-time Gmail OAuth
 sellbird microsoft auth|test  # one-time Microsoft 365 sign-in (docs/microsoft365.md)
@@ -98,7 +98,7 @@ sellbird inboxes list                                           # each inbox and
   inboxes can't be connected there yet.
 - **Which inbox sends what.** A prospect's first email goes from the inbox
   with the most room left today. Once anything in a thread has gone out, its
-  follow-ups and Sellbird's replies leave from that same inbox. A reply is
+  follow-ups and Orqad Reach's replies leave from that same inbox. A reply is
   answered from the inbox it arrived in.
 - **Caps.** Each inbox, the main one included, sends up to
   `per_inbox_daily_cap` cold emails a day (default 30), or the number you set
@@ -120,7 +120,7 @@ sellbird inboxes list                                           # each inbox and
 - The dashboard's **Inboxes** screen (under Set up) shows every inbox with today's cold sends
   against its cap. Click one to pause, resume, cap, rename, check or remove
   it. **Add inbox** connects one: Gmail and Microsoft 365 open their sign-in
-  in the browser on the computer running Sellbird (it needs the same
+  in the browser on the computer running Orqad Reach (it needs the same
   `GMAIL_CLIENT_ID`/`M365_CLIENT_ID` setup as the main mailbox), and an SMTP
   password goes straight to your system keychain and is never shown again.
   On a server with no browser, use `sellbird inboxes connect` instead.
@@ -131,10 +131,10 @@ sellbird inboxes list                                           # each inbox and
 
 ## The menu-bar app
 
-`sellbird tray` puts Sellbird in the macOS menu bar (the Windows tray). It
+`sellbird tray` puts Orqad Reach in the macOS menu bar (the Windows tray). It
 starts the dashboard if it isn't running, then lets you start and stop
-Sellbird, pause and resume sending, and open the dashboard, already unlocked.
-Quitting the icon leaves Sellbird running. `sellbird autostart install` starts
+Orqad Reach, pause and resume sending, and open the dashboard, already unlocked.
+Quitting the icon leaves Orqad Reach running. `sellbird autostart install` starts
 the icon when you log in: a LaunchAgent on macOS, a Startup-folder shortcut on
 Windows. It only ever touches its own entry, and refuses if something else is
 at that path. Linux has no tray: run `sellbird dashboard` and `sellbird run`
@@ -142,17 +142,17 @@ as services instead.
 
 ## Your coding agent (MCP)
 
-`sellbird connect` adds Sellbird to every agent it finds here: Claude Code,
+`sellbird connect` adds Orqad Reach to every agent it finds here: Claude Code,
 Claude desktop and Codex, on one yes (`sellbird connect --remove` takes it out).
 `sellbird mcp install` does one agent: Claude Code by default,
 `sellbird mcp install claude-desktop` or `codex` for the others. Both show the exact change to your agent's config first and applies it
-only on a yes, touches only its own entry, and refuses if a Sellbird entry it
+only on a yes, touches only its own entry, and refuses if a Orqad Reach entry it
 didn't write is already there. `--print` shows the entry to add by hand to any
 other MCP client; `sellbird mcp uninstall` takes it out again.
 
 Your agent then talks to the running dashboard (`sellbird dashboard`) with its
 own token, `data/agent-token`, never yours. With it the agent can read
-everything Sellbird knows (Today, campaigns, prospects, companies,
+everything Orqad Reach knows (Today, campaigns, prospects, companies,
 conversations, the Outbox, signals, usage, setup), estimate what a discovery
 run would cost, and pause sending. It can't approve or send email, resume
 sending, confirm signals, start discovery, change settings or keys, or delete
@@ -161,5 +161,5 @@ isn't on its short allowlist (`sellbird/agent_policy.py`).
 
 It can also open the dashboard in its app's browser pane, signed in, with a
 one-use link (`dashboard_open`), and show cards in the chat. See
-[Sellbird inside your agent app](agent-app.md).
+[Orqad Reach inside your agent app](agent-app.md).
 

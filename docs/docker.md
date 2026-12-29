@@ -1,4 +1,4 @@
-# Running Sellbird with Docker (Linux)
+# Running Orqad Reach with Docker (Linux)
 
 Docker Compose runs the dashboard; start and stop the heartbeat from its
 Actions card. Host networking preserves the dashboard's loopback-only bind at
@@ -30,7 +30,7 @@ Compose mounts the checkout directory at `/app`. Setup credentials, both YAML
 config files, training output, knowledge files, and `data/` remain in that
 checkout when containers are recreated. Directory mounting also permits atomic
 configuration saves; do not replace it with individual config-file mounts.
-Sellbird loads `.env` directly. Restart the container after editing credentials.
+Orqad Reach loads `.env` directly. Restart the container after editing credentials.
 The checkout and Claude auth directory must be writable by the selected user.
 
 To train later, use `docker compose run --rm sellbird train <product-url>`;

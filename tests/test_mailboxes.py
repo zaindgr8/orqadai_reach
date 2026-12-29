@@ -449,3 +449,59 @@ async def test_the_cli_pauses_caps_and_lists(store, boxes, capsys):
     assert "two@side.co" in out and "paused" in out and "0/12" in out and "holiday" in out
     assert await inbox_cli.run(Namespace(inboxes_action="test", address="nobody@x.co"),
                                store, secrets, cfg, Env()) == 1
+
+
+# ── the main mailbox connected twice ──
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("removed", [False, True])
+async def test_the_main_mailbox_connected_twice_is_one_inbox(store, boxes, removed):
+    """The second sign-in is read by nothing, so it expired unseen and every
+    email put on it failed."""
+    main = Box("sellbird@x.co")
+    main.name = "gmail"
+    twin = mailboxes._new_id()
+    await store.add_mailbox(mailbox_id=twin, address=Cfg().persona.email, provider="google",
+                            connection="fake")
+    pid = await seed_prospect(store)
+    campaign = await seed_campaign(store, [pid])
+    await store.set_campaign_pool(campaign.id, [twin])
+    sender = sender_for(store, main)
+    await sender._run_native()
+    assert len(main.sent) == 1
+
+    # A thread the second connection started goes on from the main mailbox.
+    ago = (datetime.now(timezone.utc) - timedelta(days=4)).replace(tzinfo=None).isoformat()
+    async with store._connect() as db:
+        await db.execute("UPDATE outbox SET mailbox_id = ?", (twin,))
+        await db.execute("UPDATE outbox SET send_at = ? WHERE step = 2", (ago,))
+        await db.execute("UPDATE outbox SET sent_at = ? WHERE step = 1", (ago,))
+        await db.commit()
+    if removed:
+        await store.retire(twin)
+    await sender._run_native()
+    assert len(main.sent) == 2
+    assert Cfg().persona.email not in boxes or not boxes[Cfg().persona.email].sent
+    loaded = await sender._load_inboxes()
+    assert list(loaded.inboxes) == [MAIN]
+    assert loaded.get(twin).main
+
+
+@pytest.mark.asyncio
+async def test_a_signed_out_mailbox_holds_its_email(store, boxes):
+    from sellbird.sending_mode import held_message
+    main = Box("sellbird@x.co")
+
+    async def signed_out(*a, **k):
+        main.sent.append(a)
+        return SendResult(ok=False, signed_out=True, error=(
+            "Google rejected the saved Gmail sign-in (400). Run 'sellbird gmail auth'."))
+    main.send_email = signed_out
+    pids = [await seed_prospect(store, email=f"p{i}@example.com") for i in range(3)]
+    await seed_campaign(store, pids)
+    await sender_for(store, main)._run_native()
+    rows = await store._rows("SELECT status FROM outbox")
+    assert {r["status"] for r in rows} == {"approved"}
+    assert len(main.sent) == 1          # the rest wait instead of failing too
+    title, detail = held_message(await store.current_sends_held(), 3)
+    assert "sign in with Google again" in detail

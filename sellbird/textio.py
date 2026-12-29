@@ -1,7 +1,7 @@
 """Text files and console output, the same on every platform.
 
-Sellbird reads and writes its files as UTF-8. Windows' default is the locale
-code page (cp1252), so files saved there by an older Sellbird, or edited in a
+Orqad Reach reads and writes its files as UTF-8. Windows' default is the locale
+code page (cp1252), so files saved there by an older Orqad Reach, or edited in a
 Windows tool, may not be UTF-8: those are still read, with a warning.
 """
 
@@ -10,11 +10,11 @@ import logging
 import sys
 from pathlib import Path
 
-logger = logging.getLogger("sellbird.textio")
+logger = logging.getLogger("orqad_reach.textio")
 
 
 def read_user_text(path) -> str:
-    """A file a person or an older Sellbird may have saved (sellbird.yaml, .env,
+    """A file a person or an older Orqad Reach may have saved (sellbird.yaml, .env,
     skills, prompts): UTF-8, with or without a BOM, else the locale's code
     page. Line endings come back as \n, as text-mode reads give them.
     Raises what reading the file raises (FileNotFoundError...)."""

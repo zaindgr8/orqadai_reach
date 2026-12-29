@@ -16,6 +16,11 @@ build/
 
 # Runtime data & local state
 data/
+sellbird.local.yaml
+sellbird.local.yaml.*
+# Harvey's old names, before 0.4.0 moves them
+harvey.local.yaml
+harvey.local.yaml.*
 .claude/
 *.db
 *.sqlite

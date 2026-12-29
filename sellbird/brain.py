@@ -1,4 +1,4 @@
-"""Brain — Sellbird's thinking engine.
+"""Brain — Orqad Reach's thinking engine.
 
 Runs on the operator's Claude subscription (Claude Code headless, the
 default) or, when ``brain.provider: codex`` is configured, their ChatGPT
@@ -16,7 +16,7 @@ from pathlib import Path
 
 from sellbird.state import StateManager
 
-logger = logging.getLogger("sellbird.brain")
+logger = logging.getLogger("orqad_reach.brain")
 
 from sellbird.paths import PROJECT_ROOT
 from sellbird.textio import read_user_text
@@ -83,7 +83,7 @@ class BrainUnavailable(Exception):
 def _read_knowledge(folder: str, name: str) -> str:
     """``<home>/<folder>/<name>.md``, or the shipped copy when the home has
     none (a home with no prompts folder, such as a hosted workspace, still
-    gets Sellbird's own prompts and skills). Raises FileNotFoundError when
+    gets Orqad Reach's own prompts and skills). Raises FileNotFoundError when
     neither exists."""
     own = getattr(current_home(), f"{folder}_dir") / f"{name}.md"
     try:
@@ -102,7 +102,7 @@ class Brain:
         ``async transport(prompt, *, agent, task, timeout, expect_json) -> str``
         that returns the model's text ("" on failure). It may carry a
         ``paused_reason`` attribute (str) to pause calls the way a usage limit
-        does. This is the public seam a server running Sellbird for others
+        does. This is the public seam a server running Orqad Reach for others
         (the hosted product's API brain) plugs into, instead of overriding
         ``think``."""
         from sellbird.config import BrainConfig
@@ -387,7 +387,7 @@ class Brain:
                     if any(p in error.lower() for p in _NON_RETRYABLE_PATTERNS):
                         logger.error(
                             "Non-retryable Claude error (auth). "
-                            "Run 'claude login' and restart Sellbird."
+                            "Run 'claude login' and restart Orqad Reach."
                         )
                         return ""
                     continue  # retry transient failures
@@ -538,7 +538,7 @@ class Brain:
         With ``--output-format json`` stdout is one JSON object whose
         ``result`` field is the model's text. If parsing fails (older CLI,
         truncated output), fall back to treating stdout as plain text so a
-        formatting change can never break Sellbird's pipeline.
+        formatting change can never break Orqad Reach's pipeline.
         """
         try:
             payload = json.loads(raw)
@@ -664,13 +664,13 @@ class Brain:
     async def is_within_budget(
         self, max_daily_calls: int = 200, max_percent: float | None = None
     ) -> bool:
-        """Check whether Sellbird may spend more of the active subscription.
+        """Check whether Orqad Reach may spend more of the active subscription.
 
         Preferred signal: the account's REAL utilization windows (Claude's
         `/usage` numbers, or Codex's ChatGPT-plan rate limits), compared
-        against max_percent so Sellbird always leaves the remainder for the
+        against max_percent so Orqad Reach always leaves the remainder for the
         user's own interactive work. Fallback when those are unavailable:
-        Sellbird's own call counter for this provider against max_daily_calls.
+        Orqad Reach's own call counter for this provider against max_daily_calls.
         """
         await self._expire_usage_pause()
         if time.monotonic() < self._usage_limited_until:

@@ -5,18 +5,18 @@ the SMTP+IMAP provider can't read an M365 inbox. This one uses OAuth:
 
 Setup (one-time):
 1. https://entra.microsoft.com → App registrations → New registration.
-   Name "Sellbird", "Accounts in this organizational directory only".
+   Name "Orqad Reach", "Accounts in this organizational directory only".
    Redirect URI: platform "Public client/native (mobile & desktop)",
    value http://localhost:8766
 2. Copy the Application (client) ID and Directory (tenant) ID into .env as
-   M365_CLIENT_ID / M365_TENANT_ID. No client secret: Sellbird is a public
+   M365_CLIENT_ID / M365_TENANT_ID. No client secret: Orqad Reach is a public
    client and signs in with PKCE.
 3. Run ``sellbird microsoft auth`` — opens a browser, you sign in and accept
    Mail.ReadWrite + Mail.Send, and the refresh token is stored in
    data/m365_token.json (mode 600). Revoke it any time at
    https://myaccount.microsoft.com → Apps.
 
-Sellbird never marks your mail read or moves it: it reads the last 7 days of
+Orqad Reach never marks your mail read or moves it: it reads the last 7 days of
 the inbox and remembers what it has handled. Mail is sent as the signed-in
 mailbox, under its own display name.
 """
@@ -51,7 +51,7 @@ from sellbird.integrations.mail_provider import (
 )
 from sellbird.integrations.signature import SignatureError, load_signature, render_html
 
-logger = logging.getLogger("sellbird.microsoft")
+logger = logging.getLogger("orqad_reach.microsoft")
 
 TOKEN_FILE = PROJECT_ROOT / "data" / "m365_token.json"
 GRAPH = "https://graph.microsoft.com/v1.0"
@@ -309,14 +309,14 @@ class MicrosoftProvider(MailProvider):
                     draft = None
             if draft is None:
                 draft = await self._request("POST", "/me/messages", json=content)
-            if sig:
+            for image in (sig.images if sig else ()):
                 await self._request("POST", f"/me/messages/{draft['id']}/attachments", json={
                     "@odata.type": "#microsoft.graph.fileAttachment",
-                    "name": sig.filename,
-                    "contentType": sig.mime,
-                    "contentBytes": base64.b64encode(sig.data).decode(),
+                    "name": image.filename,
+                    "contentType": image.mime,
+                    "contentBytes": base64.b64encode(image.data).decode(),
                     "isInline": True,
-                    "contentId": sig.content_id,
+                    "contentId": image.content_id,
                 })
             try:
                 await self._request("POST", f"/me/messages/{draft['id']}/send",
@@ -565,7 +565,7 @@ def run_auth_flow(client_id: str, tenant: str = "", *,
             self.send_header("Content-Type", "text/html")
             self.end_headers()
             self.wfile.write(
-                b"<h2>Sellbird is connected to Microsoft 365.</h2>You can close this tab.")
+                b"<h2>Orqad Reach is connected to Microsoft 365.</h2>You can close this tab.")
             done.set()
 
         def log_message(self, *args):

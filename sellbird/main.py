@@ -1,4 +1,4 @@
-"""Sellbird's main heartbeat loop."""
+"""Orqad Reach's main heartbeat loop."""
 
 import asyncio
 import logging
@@ -12,6 +12,7 @@ from sellbird.brain import Brain
 from sellbird.extensions import run_tick_steps
 from sellbird.sending_mode import sync_sending_mode
 from sellbird.config import (
+    reach_of, refresh_reach,
     ConfigError, load_config, load_env, SellbirdConfig, legacy_sending_held, sending_notice,
     compliance_notice, send_window_of,
 )
@@ -27,7 +28,7 @@ logging.basicConfig(
     format="%(asctime)s [%(name)s] %(levelname)s: %(message)s",
     datefmt="%Y-%m-%d %H:%M:%S",
 )
-logger = logging.getLogger("sellbird")
+logger = logging.getLogger("orqad_reach")
 
 
 def quiet_http_client_logs():
@@ -53,13 +54,13 @@ ERROR_BACKOFF_CAP = 900
 # gather() only isolates a task that raises — a task that hangs (a socket or
 # lock that never resolves) blocks gather() forever, taking the whole
 # heartbeat loop down silently with it. This is the only thing standing
-# between one stuck agent and Sellbird freezing for hours with no agent
+# between one stuck agent and Orqad Reach freezing for hours with no agent
 # knowing it's dead — found in production after exactly that happened.
 CYCLE_TIMEOUT_SECONDS = 600
 
 # Cap on a single quiet-hours sleep chunk. See the quiet-hours block in
 # heartbeat() for why this exists — a system sleep/wake cycle during one
-# multi-hour asyncio.wait_for left Sellbird silently stalled well past when
+# multi-hour asyncio.wait_for left Orqad Reach silently stalled well past when
 # quiet hours actually ended.
 QUIET_HOURS_POLL_SECONDS = 300
 
@@ -83,7 +84,7 @@ def in_quiet_hours(config: SellbirdConfig) -> bool:
 
 
 def sends_through_quiet_hours(config: SellbirdConfig) -> bool:
-    """True when quiet hours pause Sellbird's own work but not cold email
+    """True when quiet hours pause Orqad Reach's own work but not cold email
     that is due in its recipient's window.
 
     With a send window in each recipient's time zone, the operator's night
@@ -122,9 +123,10 @@ def seconds_until_quiet_hours_end(config: SellbirdConfig) -> int:
 # this many unusable prospects (a guessed, invalid or missing email) were
 # found in the last 24 hours. Without a working verifier every address is a
 # guess, and prospecting every cycle would spend search and verifier credits
-# on people Sellbird can never email. Nothing re-checks a guess, so the window
-# is a day, never all time: an all-time count would stop Scout for good.
-PROSPECT_BACKLOG = 20
+# on people Orqad Reach can never email. Scout re-checks
+# guesses when it runs, so the window is a day, never all time: an all-time
+# count would stop Scout, and the re-check, for good.
+PROSPECT_BACKLOG = 150
 
 
 def _new_counts(summary: dict) -> tuple[int, int]:
@@ -137,13 +139,13 @@ def _new_counts(summary: dict) -> tuple[int, int]:
 
 
 def unusable_backlog_notice(summary: dict) -> str:
-    """Why Sellbird paused prospecting for the day, or ""."""
+    """Why Orqad Reach paused prospecting for the day, or ""."""
     _, writable = _new_counts(summary)
     recent = summary.get("recent_unusable_prospects", 0) or 0
     if writable or recent < PROSPECT_BACKLOG:
         return ""
     return (
-        f"Sellbird found {recent} prospects in the last day, but none has a verified "
+        f"Orqad Reach found {recent} prospects in the last day, but none has a verified "
         "or catch-all email, so it paused prospecting for about a day to save search "
         "and verifier credits. Add an email verifier key (REOON_API_KEY, "
         "ZEROBOUNCE_API_KEY or HUNTER_API_KEY in .env) or check it still has credits. "
@@ -157,7 +159,7 @@ async def decide_next_action(
     config: SellbirdConfig,
     summary: dict | None = None,
 ) -> str:
-    """Decide what Sellbird should do next based on current state.
+    """Decide what Orqad Reach should do next based on current state.
 
     Uses deterministic priority rules (send_campaign > write_campaign >
     prospect > idle) instead of burning a Claude call on a decision that is
@@ -185,7 +187,7 @@ async def decide_next_action(
     email = getattr(getattr(config, "channels", None), "email", None)
     native_paused = (summary.get("sending_paused")
                      and getattr(email, "provider", "") != "instantly")
-    # A native send phase held by unread replies (an inbox Sellbird can't
+    # A native send phase held by unread replies (an inbox Orqad Reach can't
     # read) deploys nothing either; choosing it every cycle starved the
     # Scout and Writer until the inbox was fixed.
     read_held = summary.get("sends_held") and getattr(email, "provider", "") != "instantly"
@@ -230,7 +232,11 @@ async def _run_agents(tasks: list) -> dict:
             f"{[t[0] for t in tasks]} still running — cancelled, "
             "moving on to the next heartbeat instead of hanging forever."
         )
-        results = []
+        # A timed-out task gets a named outcome, not none: the send phase
+        # can then say reply-reading timed out instead of a generic hold.
+        results = [asyncio.TimeoutError(
+            f"{name} timed out after {CYCLE_TIMEOUT_SECONDS}s")
+            for name, _ in tasks]
     outcomes = {}
     for (name, _), result in zip(tasks, results):
         if isinstance(result, asyncio.CancelledError):
@@ -277,12 +283,12 @@ async def record_send_phase(state, held_reason: str):
 
 
 async def heartbeat(stop_event: asyncio.Event | None = None):
-    """Sellbird's main loop. Wakes up, decides, acts, sleeps. Repeat."""
+    """Orqad Reach's main loop. Wakes up, decides, acts, sleeps. Repeat."""
     if stop_event is None:
         stop_event = asyncio.Event()
 
     logger.info("=" * 60)
-    logger.info("Sellbird is online.")
+    logger.info("Orqad Reach is online.")
     logger.info("=" * 60)
 
     try:
@@ -321,7 +327,14 @@ async def heartbeat(stop_event: asyncio.Event | None = None):
     sender = Sender(brain, state, config, env)
     handler = Handler(brain, state, config, env)
     analyst = Analyst(state)
+    state.set_reach(config, sender.is_native)
 
+    logger.info(
+        f"Config: {getattr(config, '_source_path', '?')} | heartbeat "
+        f"{config.usage.heartbeat_interval_minutes} min | daily cap "
+        f"{config.channels.email.max_daily_sends} | autopilot "
+        f"{not config.channels.email.require_approval} | industries "
+        f"{len(config.icp.industries)}")
     interval = config.usage.heartbeat_interval_minutes * 60
     max_calls = max(int(200 * (config.usage.max_daily_claude_percent / 100)), 1)
     consecutive_errors = 0
@@ -329,8 +342,11 @@ async def heartbeat(stop_event: asyncio.Event | None = None):
     while not stop_event.is_set():
         try:
             # 0. Approval or autopilot, as the config file says now: the
-            # dashboard can switch it while Sellbird runs.
+            # dashboard can switch it while Orqad Reach runs.
             await sync_sending_mode(config, state)
+            if refresh_reach(config):
+                state.set_reach(config, sender.is_native)
+                logger.info(f"Who gets email is now: {reach_of(config.channels.email)}.")
 
             # 1. Check quiet hours. With send windows in recipients' own time
             # zones, quiet hours only stop prospecting and writing: a cycle
@@ -350,6 +366,30 @@ async def heartbeat(stop_event: asyncio.Event | None = None):
                 # of however long the missed timer would have run.
                 shutting_down = False
                 while in_quiet_hours(config):
+                    # A send hold recorded before quiet hours (or a restart
+                    # inside them) must not sit stale until morning: the
+                    # dashboard kept showing "couldn't read your inbox" for
+                    # hours after the cause may have cleared, because quiet
+                    # hours never re-read the inbox. While a hold exists,
+                    # re-read replies each poll (no prospecting, writing or
+                    # sending) so the hold clears — or its reason updates to
+                    # the current failure — before the sending window opens.
+                    if handler.is_native and await state.current_sends_held():
+                        if not await brain.preflight():
+                            try:
+                                read_ok = await asyncio.wait_for(
+                                    handler.run(), timeout=CYCLE_TIMEOUT_SECONDS)
+                            except Exception as e:
+                                read_ok = False
+                                if not handler.last_read_problem:
+                                    handler.last_read_problem = (
+                                        f"reply-reading failed ({type(e).__name__}: {e})")
+                            await record_send_phase(state, send_hold_reason(
+                                [] if read_ok is True else ["handle_replies"],
+                                "", handler.last_read_problem))
+                            if read_ok is True:
+                                logger.info("Quiet hours: inbox read OK, "
+                                            "send hold cleared.")
                     if await _interruptible_sleep(QUIET_HOURS_POLL_SECONDS, stop_event):
                         shutting_down = True
                         break
@@ -376,7 +416,7 @@ async def heartbeat(stop_event: asyncio.Event | None = None):
             problem = await brain.preflight()
             if problem:
                 logger.error(
-                    f"Sellbird is paused: {problem} Nothing was sent or changed. "
+                    f"Orqad Reach is paused: {problem} Nothing was sent or changed. "
                     f"Re-checking in {config.usage.heartbeat_interval_minutes} minutes."
                 )
                 if await _interruptible_sleep(interval, stop_event):
@@ -384,7 +424,7 @@ async def heartbeat(stop_event: asyncio.Event | None = None):
                 continue
 
             # 3. Check usage budget (real subscription quota when readable,
-            # else Sellbird's own call counter)
+            # else Orqad Reach's own call counter)
             if not await brain.is_within_budget(
                 max_calls, max_percent=config.usage.max_daily_claude_percent
             ):
@@ -415,13 +455,25 @@ async def heartbeat(stop_event: asyncio.Event | None = None):
             has_open_convos = (summary.get("open_conversations", 0)
                                + summary.get("auto_reply_handoffs", 0)) > 0
 
-            if action == "prospect":
-                tasks.append(("prospect", scout.run()))
-                # Analyst is cheap (no Claude calls) — keep analytics fresh
-                tasks.append(("analyze", analyst.run()))
-            elif action == "write_campaign":
-                tasks.append(("write_campaign", writer.run()))
+            # Prospect AND write in the same cycle, sequentially in one
+            # pipeline task: the old one-action-per-cycle rule meant a
+            # prospecting cycle never wrote, and a writing cycle never
+            # prospected — with a 5-minute heartbeat that halved throughput
+            # and sends waited a full cycle behind discovery. Writer only
+            # spends model calls when writable prospects exist, so running
+            # it every cycle is cheap when there's nothing to write.
+            async def _pipeline():
+                if action != "idle":
+                    await scout.run()
+                await writer.run()
+
+            if send_only:
+                pass    # quiet hours: read replies and send what's due, nothing else
             elif action == "idle":
+                tasks.append(("analyze", analyst.run()))
+                tasks.append(("write_campaign", writer.run()))
+            else:
+                tasks.append(("pipeline", _pipeline()))
                 tasks.append(("analyze", analyst.run()))
 
             # Sending happens in a second phase, after every agent above has
@@ -445,7 +497,18 @@ async def heartbeat(stop_event: asyncio.Event | None = None):
             if summary.get("unprofiled", 0):
                 tasks.append(("profile", run_profile_stage(state, limit=25, config=config)))
 
-            outcomes = await _run_agents(tasks)
+            # Sending waits only for reply-reading, never for prospecting/
+            # writing/profiling: those can run 8-10 min, and when the whole
+            # phase hit CYCLE_TIMEOUT the handler's finished outcome was
+            # lost, so the sender was held cycle after cycle and sends
+            # starved while people kept climbing. Other agents keep running
+            # alongside the send phase and are awaited before the sleep;
+            # drafts the writer finishes meanwhile deploy next cycle.
+            reply_tasks = [(n, c) for n, c in tasks if n in REPLY_READERS]
+            other_tasks = [(n, c) for n, c in tasks if n not in REPLY_READERS]
+            other_run = (asyncio.create_task(_run_agents(other_tasks))
+                         if other_tasks else None)
+            outcomes = await _run_agents(reply_tasks)
 
             # Phase 2: send — only after every reply-reading task this cycle
             # finished reading and handling replies (it returns True; a
@@ -462,12 +525,23 @@ async def heartbeat(stop_event: asyncio.Event | None = None):
                         f"Not sending this cycle: {reason} Queued emails wait "
                         "until replies can be read again."
                     )
-                    held = send_hold_reason(unread, paused, getattr(handler, "last_read_problem", ""))
+                    problem = getattr(handler, "last_read_problem", "")
+                    if not problem and unread:
+                        outcome = outcomes.get(unread[0])
+                        if isinstance(outcome, BaseException):
+                            problem = (f"reply-reading failed ({type(outcome).__name__}: "
+                                       f"{outcome})")
+                    held = send_hold_reason(unread, paused, problem)
                     if held is not None:
                         await record_send_phase(state, held)
                 else:
                     await record_send_phase(state, send_hold_reason([], "", ""))
                     await _run_agents([(name, run()) for name, run in send_tasks])
+
+            # Prospecting/writing/profiling finish before the sleep, so the
+            # next cycle starts from their results.
+            if other_run is not None:
+                await other_run
 
             # 6. Log the action (best-effort; never kills the loop)
             try:
@@ -535,11 +609,11 @@ async def heartbeat(stop_event: asyncio.Event | None = None):
             if await _interruptible_sleep(backoff, stop_event):
                 break
 
-    logger.info("Sellbird shutting down. Deals don't close themselves, but I need a break.")
+    logger.info("Orqad Reach shutting down. Deals don't close themselves, but I need a break.")
 
 
 def _needs_setup() -> bool:
-    """Check if Sellbird needs first-time setup."""
+    """Check if Orqad Reach needs first-time setup."""
     from sellbird.paths import PROJECT_ROOT
     from sellbird.config import _find_config_file, ConfigFileNotFoundError
 
@@ -599,9 +673,9 @@ def main():
     if _needs_setup():
         if not sys.stdin.isatty():
             # Started by the dashboard or a service: nobody can answer the wizard.
-            print("Sellbird isn't set up yet. Run `sellbird setup` in a terminal first.")
+            print("Orqad Reach isn't set up yet. Run `sellbird setup` in a terminal first.")
             sys.exit(1)
-        print("\n  First time running Sellbird? Let's get you set up.\n")
+        print("\n  First time running Orqad Reach? Let's get you set up.\n")
         from sellbird.setup import run_setup
         asyncio.run(run_setup())
         return
@@ -611,7 +685,7 @@ def main():
     lock = hold_loop_lock(LOCK_FILE)
     if lock is None:
         running = read_pid()
-        print(f"Sellbird is already running{f' (pid {running})' if running else ''}. "
+        print(f"Orqad Reach is already running{f' (pid {running})' if running else ''}. "
               "Stop it first, from the dashboard or with Ctrl+C in its terminal.")
         sys.exit(1)
     write_pid_file()

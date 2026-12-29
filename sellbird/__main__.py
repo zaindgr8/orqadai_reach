@@ -1,4 +1,4 @@
-"""Allow running Sellbird with `python -m sellbird`."""
+"""Allow running Orqad Reach with `python -m sellbird`."""
 
 from sellbird.cli import main
 

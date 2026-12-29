@@ -36,7 +36,7 @@ from sellbird.integrations.signature import SignatureError, load_signature, set_
 
 _AUTO_REPLY_HEADERS = ("Auto-Submitted", "X-Autoreply", "X-Autorespond", "X-Autoresponse",
                        "Precedence")
-logger = logging.getLogger("sellbird.smtp")
+logger = logging.getLogger("orqad_reach.smtp")
 
 
 # Refused or never connected: the server definitely has no copy. Anything else

@@ -1,6 +1,7 @@
 """Orqad AI Reach Dashboard — local web UI to set up, control, and monitor Orqad AI Reach."""
 
 import asyncio
+import csv
 import hashlib
 import hmac
 import ipaddress
@@ -31,7 +32,7 @@ from fastapi.responses import (
 from starlette.middleware import Middleware
 from starlette.routing import Mount
 
-logger = logging.getLogger("sellbird.dashboard")
+logger = logging.getLogger("orqad_reach.dashboard")
 
 from sellbird import agent_policy  # noqa: E402
 from sellbird import dashboard_auth as auth  # noqa: E402
@@ -282,7 +283,8 @@ async def get_setup_status():
     checks.append({
         "id": "env_file", "label": "Add your keys",
         "done": env_exists,
-        "required": True,
+        # Connect your email covers it; most people never type another key.
+        "required": False,
         "help": "Your email and address-checking keys stay on this computer. Add them in Sending and keys.",
     })
 
@@ -295,13 +297,15 @@ async def get_setup_status():
     if provider == "gmail":
         provider_done = _has("GMAIL_CLIENT_ID", "GMAIL_CLIENT_SECRET") and \
             (PROJECT_ROOT / "data" / "gmail_token.json").is_file()
-        provider_help = ("Add your Google OAuth client ID and secret in Sending and keys, then sign "
-                         "in under Set up, Inboxes (or run 'sellbird gmail auth').")
+        provider_help = ("Sign in with Google under Set up, Inboxes."
+                         if _has("GMAIL_CLIENT_ID", "GMAIL_CLIENT_SECRET") else
+                         "Choose the email you send from, then follow the steps for it.")
     elif provider == "microsoft":
         provider_done = _has("M365_CLIENT_ID") and \
             (PROJECT_ROOT / "data" / "m365_token.json").is_file()
-        provider_help = ("Add your Microsoft 365 client and tenant IDs in Sending and keys, then sign "
-                         "in under Set up, Inboxes (or run 'sellbird microsoft auth').")
+        provider_help = ("Sign in with Microsoft under Set up, Inboxes."
+                         if _has("M365_CLIENT_ID") else
+                         "Choose the email you send from, then follow the steps for it.")
     elif provider == "smtp":
         provider_done = _has("SMTP_HOST", "SMTP_USERNAME", "SMTP_PASSWORD")
         provider_help = "Enter your SMTP host, username, and password in Sending and keys."
@@ -312,6 +316,10 @@ async def get_setup_status():
     checks.append({
         "id": "email_provider", "label": "Connect your email",
         "done": provider_done,
+        # The app is ready and only the sign-in is left: go straight to it.
+        "signin": (not provider_done and (
+            (provider == "gmail" and _has("GMAIL_CLIENT_ID", "GMAIL_CLIENT_SECRET"))
+            or (provider == "microsoft" and _has("M365_CLIENT_ID")))),
         "required": True,
         "help": provider_help,
     })
@@ -320,11 +328,13 @@ async def get_setup_status():
     from sellbird import recommended
     verifier_set = _has("REOON_API_KEY") or _has("ZEROBOUNCE_API_KEY") or _has("HUNTER_API_KEY")
     checks.append({
-        "id": "verifier", "label": "Add a key for checking addresses",
+        "id": "verifier", "label": "Confirm more email addresses",
         "done": verifier_set,
-        "required": True,
-        "help": "Add a Reoon (free 600/mo), ZeroBounce, or Hunter key in Sending and keys. "
-                "Without one, found emails stay 'guess' and are never sent.",
+        "required": False,
+        "shown": True,
+        "help": "Orqad AI Reach already checks addresses for free by asking each company's mail "
+                "server. Some servers won't say, and those people aren't emailed. A free Reoon "
+                "key confirms more of them.",
         "recommend": [recommended.job("verify")],
         "disclosure": recommended.DISCLOSURE,
     })
@@ -348,12 +358,22 @@ async def get_setup_status():
     })
 
     # 6. Product trained
-    product_trained = (PROJECT_ROOT / "skills" / "product_knowledge.md").exists()
+    # Done either way: Orqad AI Reach read the website, or the product was
+    # filled in by hand on Your company (a name and a description).
+    from sellbird.offer import product_known
+    product_trained = product_known(PROJECT_ROOT)
+    if not product_trained and config_path.exists():
+        try:
+            prod = (yaml.safe_load(read_user_text(config_path)) or {}).get("product", {}) or {}
+            product_trained = (str(prod.get("name") or "").strip() not in ("", "Your Product")
+                               and bool(str(prod.get("description") or "").strip()))
+        except Exception:
+            pass
     checks.append({
         "id": "product_trained", "label": "Teach Orqad AI Reach your product",
         "done": product_trained,
-        "required": True,
-        "help": "Orqad AI Reach reads your website to learn what you sell. Ask your agent: \"Train Orqad AI Reach on my website.\"",
+        "required": False,
+        "help": "Fill in What you sell on Your company, or let Orqad AI Reach read your website there.",
     })
 
     # 7. LinkedIn (optional)
@@ -439,6 +459,8 @@ async def get_setup_status():
     # Where each step is fixed: the screen, and the field to start in.
     for c in checks:
         c.update(_SETUP_FIX.get(c["id"], {}))
+        if c.pop("signin", False):
+            c["fix"] = "inboxes"
 
     required_checks = [c for c in checks if c["required"]]
     completed_required = sum(1 for c in required_checks if c["done"])
@@ -910,6 +932,144 @@ async def save_company_route(request: Request):
     return {"success": True, "message": "Saved. New emails use it from the next draft."}
 
 
+@app.get("/api/company/check")
+async def company_check():
+    """What Your company still needs before Orqad AI Reach can write and send."""
+    from sellbird.config import load_config
+    from sellbird.offer import company_gaps
+    try:
+        gaps = company_gaps(load_config(str(_resolve_config_file())), PROJECT_ROOT)
+    except Exception as e:
+        return JSONResponse({"error": f"Couldn't read your config: {e}"}, status_code=500)
+    return {"complete": not any(g["required"] for g in gaps), "gaps": gaps}
+
+
+# ── Learn from your website (the dashboard's `sellbird train`) ──
+TRAIN_LOG = PROJECT_ROOT / "data" / "train.log"
+_train_process: subprocess.Popen | None = None
+_train_url = ""
+_train_started_at: datetime | None = None
+_TRAIN_MAX_PAGES = 40
+
+
+TRAIN_PID = PROJECT_ROOT / "data" / "train.pid"
+_train_stopped = False
+
+
+def _train_pid() -> int | None:
+    """The website read still running, even one a previous dashboard started:
+    the PID in data/train.pid, if that process is still `sellbird train`."""
+    try:
+        pid = int(TRAIN_PID.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return None
+    try:
+        cmd = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True,
+                             text=True, timeout=5).stdout
+    except Exception:
+        return None
+    return pid if "sellbird" in cmd and " train " in f" {cmd} " else None
+
+
+def _train_view() -> dict:
+    from sellbird.offer import product_known
+    knowledge = PROJECT_ROOT / "skills" / "product_knowledge.md"
+    if _train_process is not None:
+        running = _train_process.poll() is None
+        code = None if running else _train_process.returncode
+    else:
+        running, code = _train_pid() is not None, None
+    if _train_stopped and not running:
+        code = "stopped"
+    tail: list[str] = []
+    if TRAIN_LOG.is_file():
+        try:
+            tail = [ln.rstrip() for ln in TRAIN_LOG.read_text(encoding="utf-8", errors="replace").splitlines()
+                    if ln.strip()][-6:]
+        except OSError:
+            pass
+    trained_at = (datetime.fromtimestamp(knowledge.stat().st_mtime).isoformat(timespec="minutes")
+                  if product_known(PROJECT_ROOT) else "")
+    return {"running": running, "exit_code": code, "url": _train_url,
+            "started_at": _train_started_at.isoformat(timespec="seconds") if _train_started_at else "",
+            "trained": bool(trained_at), "trained_at": trained_at, "log": tail}
+
+
+@app.get("/api/company/train")
+async def company_train_status():
+    return _train_view()
+
+
+@app.post("/api/company/train")
+async def company_train(request: Request):
+    """Read the user's website and learn the product, in the background."""
+    global _train_process, _train_url, _train_started_at, _train_stopped
+    body = await _json_body(request)
+    url = str((body or {}).get("url") or "").strip()
+    if url and not url.lower().startswith(("http://", "https://")):
+        url = "https://" + url
+    from urllib.parse import urlparse
+    parsed = urlparse(url)
+    if not parsed.netloc or "." not in parsed.netloc or any(c.isspace() for c in url):
+        return JSONResponse({"success": False, "message": "Enter your website, like https://example.com."},
+                            status_code=400)
+    if _train_process is not None and _train_process.poll() is None:
+        return JSONResponse({"success": False, "message": "Already reading a website. Wait for it to finish."},
+                            status_code=409)
+    (PROJECT_ROOT / "data").mkdir(parents=True, exist_ok=True)
+    env = os.environ.copy()
+    local_bin = Path.home() / ".local" / "bin"
+    if not shutil.which("claude") and local_bin.is_dir():
+        env["PATH"] = str(local_bin) + os.pathsep + env.get("PATH", "")
+    try:
+        with open(TRAIN_LOG, "w", encoding="utf-8") as log_handle:
+            _train_process = subprocess.Popen(
+                [sys.executable, "-m", "sellbird", "train", url, str(_TRAIN_MAX_PAGES)],
+                cwd=str(PROJECT_ROOT), stdin=subprocess.DEVNULL, stdout=log_handle,
+                stderr=subprocess.STDOUT, start_new_session=True, env=env)
+    except Exception as e:
+        return JSONResponse({"success": False, "message": f"Couldn't start: {e}"}, status_code=500)
+    _train_stopped = False
+    try:
+        TRAIN_PID.write_text(str(_train_process.pid), encoding="utf-8")
+    except OSError:
+        pass
+    _train_url = url
+    _train_started_at = datetime.now()
+    return {"success": True, "message": "Reading your website. This takes a few minutes.", **_train_view()}
+
+
+@app.post("/api/company/train/stop")
+async def company_train_stop():
+    """Stop reading the website. What it already wrote stays; a read stopped
+    part way writes nothing, since training saves only at the end."""
+    global _train_stopped
+    pid = (_train_process.pid if _train_process is not None and _train_process.poll() is None
+           else _train_pid())
+    if pid is None:
+        return JSONResponse({"success": False, "message": "Nothing is being read right now."}, status_code=409)
+    try:
+        os.killpg(pid, signal.SIGTERM)   # its own session: the crawler and the brain call go too
+    except ProcessLookupError:
+        pass
+    except OSError as e:
+        return JSONResponse({"success": False, "message": f"Couldn't stop it: {e}"}, status_code=500)
+    for _ in range(20):
+        if _train_process is not None and _train_process.poll() is not None:
+            break
+        if _train_process is None and _train_pid() is None:
+            break
+        await asyncio.sleep(0.25)
+    else:
+        try:
+            os.killpg(pid, signal.SIGKILL)
+        except OSError:
+            pass
+    _train_stopped = True
+    TRAIN_PID.unlink(missing_ok=True)
+    return {"success": True, "message": "Stopped reading your website.", **_train_view()}
+
+
 @app.post("/api/offer/propose")
 async def propose_offer(request: Request):
     """Your agent's proposed offer, waiting for you to use or dismiss it on
@@ -1124,7 +1284,7 @@ async def start_sellbird():
     from sellbird.main import _needs_setup
     if _needs_setup():
         return {"success": False,
-                "message": "Orqad AI Reach isn't set up yet. Run `sellbird setup` in a terminal first."}
+                "message": "Orqad AI Reach isn't set up yet. Fill in Your company under Set up first."}
 
     # Ensure data dir exists
     (PROJECT_ROOT / "data").mkdir(parents=True, exist_ok=True)
@@ -2576,7 +2736,7 @@ async def pane_sign_out():
 async def get_limits():
     """Every limit on what goes out and every rule that lets something send
     without you, in one read."""
-    from sellbird.config import load_config
+    from sellbird.config import load_config, reach_of
     path = _resolve_config_file()
     try:
         config = load_config(str(path))
@@ -2596,6 +2756,7 @@ async def get_limits():
         "per_inbox_daily_cap": email.per_inbox_daily_cap,
         "max_bounce_rate": email.max_bounce_rate,
         "send_to_risky": bool(email.send_to_risky),
+        "who": reach_of(email),
         "follow_ups": bool(email.follow_ups),
         "sequence_length": config.writer.sequence_length,
         "quiet_hours": {"start": usage.quiet_hours.start, "end": usage.quiet_hours.end,
@@ -2842,17 +3003,37 @@ async def get_outbox_api():
             "pending_total": int((await query_db(
                 "SELECT COUNT(*) AS n FROM outbox WHERE status = 'pending_review'"))[0]["n"]),
             # Mail going out right now leads the list.
-            "approved": (await state.get_outbox(status="sending", limit=10)
-                         + await state.get_outbox(status="approved", limit=50)),
-            "sent": (await query_db(
+            "approved": _signed(await state.get_outbox(status="sending", limit=10)
+                                + await state.get_outbox(status="approved", limit=50)),
+            "sent": _signed(await query_db(
                 "SELECT * FROM outbox WHERE status = 'sent' "
                 "ORDER BY sent_at DESC LIMIT 25")),
-            "failed": (await query_db(
+            "failed": _signed(await query_db(
                 "SELECT * FROM outbox WHERE status IN ('failed','rejected','cancelled') "
                 "ORDER BY updated_at DESC LIMIT 25")),
         }
     except Exception as e:
         return {"error": str(e)}
+
+
+@app.post("/api/email-provider")
+async def set_provider_route(request: Request):
+    """Choose which kind of mailbox sends the email."""
+    from sellbird.config import ConfigError, set_email_provider
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    provider = body.get("provider") if isinstance(body, dict) else None
+    before = _current_provider()
+    if provider == before:
+        return {"success": True, "provider": provider, "restart": False}
+    try:
+        set_email_provider(str(provider or ""), _resolve_config_file())
+    except ConfigError as e:
+        return _refuse(str(e), 400)
+    # The engine reads this once, when it starts.
+    return {"success": True, "provider": provider, "restart": bool(_check_sellbird_pid())}
 
 
 @app.get("/api/sending-mode")
@@ -2910,6 +3091,50 @@ async def set_sending_mode(request: Request):
     if mode == "approval":
         out["requeued"] = requeued
     return out
+
+
+@app.get("/api/reach")
+async def get_reach():
+    """Who may be emailed, how many people each choice covers, and the bounce limit."""
+    from sellbird.config import REACH, load_config, reach_of
+    path = _resolve_config_file()
+    try:
+        config = load_config(str(path))
+    except Exception as e:
+        return JSONResponse({"error": f"Couldn't read {path.name}: {e}"}, status_code=500)
+    email, state = config.channels.email, _state()
+    await state.init_db()
+    now, people = (email.send_to_risky, email.send_to_guess), {}
+    for who, (email.send_to_risky, email.send_to_guess) in REACH.items():
+        state.set_reach(config)
+        people[who] = await state.count_writable_prospects()
+    email.send_to_risky, email.send_to_guess = now
+    return {"who": reach_of(email), "people": people, "max_bounce_rate": email.max_bounce_rate,
+            "industries": list(config.icp.industries or [])}
+
+
+@app.post("/api/reach")
+async def set_reach_route(request: Request):
+    """Change either: {"who": "confirmed" | "catch_all" | "everyone"} or
+    {"max_bounce_rate": 0.05} (0 = never pause). Yours alone."""
+    from sellbird.config import ConfigError, set_max_bounce_rate, set_reach
+    refused = _yours_alone(request)
+    if refused:
+        return refused
+    body = await _json_body(request)
+    path = _resolve_config_file()
+    try:
+        if "who" in body:
+            set_reach(str(body["who"]), path)
+        if "max_bounce_rate" in body:
+            set_max_bounce_rate(body["max_bounce_rate"], path)
+    except (ConfigError, TypeError, ValueError) as e:
+        return _refuse(str(e), 400)
+    state = _state()
+    await state.init_db()
+    await state.log_action("reach", "dashboard",
+                           {k: body[k] for k in ("who", "max_bounce_rate") if k in body})
+    return {"success": True}
 
 
 @app.post("/api/outbox/approve-all")
@@ -3054,6 +3279,20 @@ def _send_as() -> str:
         return ""
 
 
+def _signed(items: list[dict]) -> list[dict]:
+    """Give each cold email the sign-off the Sender puts under it
+    (channels.email.signature.sign_off), so opening one shows the text as it
+    leaves. The footer stays apart: the page adds it."""
+    from sellbird.email_style import full_sign_off
+    try:
+        from sellbird.config import load_config
+        config = load_config()
+    except Exception:
+        return items
+    return [{**i, "body": full_sign_off(config, i.get("body") or "")}
+            if i.get("kind") == "sequence" else i for i in items]
+
+
 def _compliance_view() -> dict:
     """What the Sender adds under each cold email, so a reviewer sees the
     email as it will leave, and the warning when the address is missing."""
@@ -3177,6 +3416,9 @@ async def mark_prospect_sent(prospect_id: str, request: Request):
             if current != "contacted":
                 # They replied, opted out or bounced since: that stands.
                 return {"success": True, "sent": True, "status": current}
+            if await _sellbird_sent_to(prospect_id):
+                # Written and sent from here: it did go out.
+                return _refuse("You sent them an email from here, so it stays sent.")
             previous = await state.get_setting(key) or "queued"
             await state.update_prospect_status(
                 prospect_id, previous if previous in HAND_SENDABLE_STATUSES else "queued")
@@ -3210,6 +3452,63 @@ async def outbox_reject(item_id: str):
         return JSONResponse({"success": False, "message": str(e)}, status_code=500)
 
 
+@app.post("/api/outbox/{item_id}/cancel")
+async def outbox_cancel(item_id: str):
+    """Stop one approved email, and the follow-ups after it."""
+    try:
+        state = _state()
+        await state.init_db()
+        cancelled = await state.cancel_approved_email(item_id)
+        if not cancelled:
+            return _refuse("Too late to cancel: that email is already sending, sent or cancelled.")
+        return {"success": True, "cancelled": cancelled}
+    except Exception as e:
+        return JSONResponse({"success": False, "message": str(e)}, status_code=500)
+
+
+# ── Write an email yourself ──
+
+
+@app.get("/api/compose")
+async def compose_options():
+    """The addresses you can send from, and why you can't when you can't."""
+    from sellbird import compose
+    from sellbird.config import load_config, load_env
+    try:
+        state = _state()
+        await state.init_db()
+        return await compose.options(state, load_config(), load_env())
+    except Exception as e:
+        return {"from": [], "footer": "", "problem": str(e)}
+
+
+@app.post("/api/compose")
+async def compose_send(request: Request):
+    """Send one email you wrote, now: {"to", "subject", "body", "footer",
+    "mailbox_id"}, or {"conversation_id", "body"} to answer someone."""
+    refused = _yours_alone(request)
+    if refused:
+        return refused
+    from sellbird import compose
+    from sellbird.config import load_config, load_env
+    data = await _json_body(request)
+    mailbox_id = data.get("mailbox_id")
+    try:
+        state = _state()
+        await state.init_db()
+        done = await compose.send(
+            state, load_config(), load_env(), to=str(data.get("to") or ""),
+            subject=str(data.get("subject") or ""), body=str(data.get("body") or ""),
+            conversation_id=str(data.get("conversation_id") or ""),
+            mailbox_id=mailbox_id if isinstance(mailbox_id, str) else None,
+            add_footer=data.get("footer") is True)
+    except Exception as e:
+        return _refuse(str(e), 500)
+    if not done.ok:
+        return _refuse(done.message, done.code)
+    return {"success": True, "message": done.message, **done.extra}
+
+
 @app.post("/api/sending/{action}")
 async def sending_toggle(action: str, request: Request):
     if action not in ("pause", "resume"):
@@ -3229,6 +3528,83 @@ async def sending_toggle(action: str, request: Request):
         return {"success": True}
     except Exception as e:
         return JSONResponse({"success": False, "message": str(e)}, status_code=500)
+
+
+# ── Upload your own leads ──
+
+MAX_IMPORT_CHARS = 5_000_000
+_import_task: asyncio.Task | None = None
+_import_status: dict = {"running": False}
+
+
+@app.post("/api/people/import")
+async def import_leads(request: Request):
+    """Add the people in a CSV: {"csv": "...", "dry_run": true}. A dry run
+    only counts. Otherwise each address is checked in the background, and
+    GET says how far it is. Emails nobody."""
+    global _import_task, _import_status
+    from sellbird import importer
+    from sellbird.config import load_env
+    from sellbird.integrations.email_finder import verify_published_address
+
+    body = await _json_body(request)
+    text = body.get("csv")
+    if not isinstance(text, str) or not text.strip():
+        return JSONResponse({"success": False, "message": "That file is empty."}, status_code=400)
+    if len(text) > MAX_IMPORT_CHARS:
+        return JSONResponse({"success": False, "message": "That file is over 5 MB. Split it and "
+                             "upload the parts."}, status_code=400)
+    if "\x00" in text or text.startswith("PK"):
+        return JSONResponse({"success": False, "message": "That looks like an Excel file. In Excel "
+                             "or Google Sheets, save it as CSV and upload that."}, status_code=400)
+    companies: list[dict] = []
+    try:
+        people, problems = importer.read_rows(text, companies)
+    except csv.Error:
+        return JSONResponse({"success": False, "message": "That file couldn't be read as CSV."},
+                            status_code=400)
+    if not people and not companies:
+        return JSONResponse({"success": False, "message": (problems or [
+            "No row has an email or a website."])[0]}, status_code=400)
+    state = _state()
+    await state.init_db()
+    found = {"people": len(people), "companies": len(companies),
+             "problems": problems[:5], "problem_count": len(problems)}
+    if body.get("dry_run"):
+        counts = await importer.import_people(state, people, dry_run=True)
+        new = await importer.import_companies(state, companies, dry_run=True)
+        return {"success": True, **found, "counts": counts, "new_companies": new}
+    if _import_task and not _import_task.done():
+        return JSONResponse({"success": False, "message": "An upload is still being checked. "
+                             "Wait for it to finish."}, status_code=409)
+
+    status = {"running": True, "done": 0, "total": len(people)}
+    _import_status = status
+    env = load_env()
+    who = _who(request)
+
+    async def _go():
+        try:
+            new = await importer.import_companies(state, companies)
+            counts = await importer.import_people(
+                state, people, check=lambda email: verify_published_address(email, env),
+                progress=lambda n: status.update(done=n), who=who)
+            status.update(counts=counts, new_companies=new)
+        except Exception:
+            logger.exception("lead upload failed")
+            status["error"] = ("The upload stopped partway. Upload the same file again: "
+                               "people already added are skipped.")
+        finally:
+            status["running"] = False
+
+    _import_task = asyncio.create_task(_go())
+    return {"success": True, **found}
+
+
+@app.get("/api/people/import")
+async def import_leads_status():
+    """How far the last upload is."""
+    return _import_status
 
 
 @app.get("/api/export/prospects.csv")
@@ -3395,8 +3771,8 @@ async def get_conversations(awaiting: bool = False):
     emails: dict[str, list] = {}
     if pids:
         for e in await query_db(
-                "SELECT prospect_id, campaign_id, step, subject, body, sent_at FROM outbox "
-                f"WHERE kind = 'sequence' AND status = 'sent' AND prospect_id IN ({_in(pids)}) "
+                "SELECT prospect_id, campaign_id, kind, step, subject, body, sent_at FROM outbox "
+                f"WHERE kind IN ('sequence', 'manual') AND status = 'sent' AND prospect_id IN ({_in(pids)}) "
                 "ORDER BY sent_at", tuple(pids)):
             emails.setdefault(e.pop("prospect_id"), []).append(e)
     cids = [r["id"] for r in rows]
@@ -3413,7 +3789,7 @@ async def get_conversations(awaiting: bool = False):
         camp = row.get("campaign_id") or ""
         row["emails"] = [{k: v for k, v in e.items() if k != "campaign_id"}
                          for e in emails.get(row.get("prospect_id"), [])
-                         if not camp or e.get("campaign_id") == camp]
+                         if not camp or e.get("campaign_id") == camp or e.get("kind") == "manual"]
         row["draft"] = drafts.get(row["id"])
     if awaiting:
         rows += await _awaiting_reply()
@@ -3430,11 +3806,11 @@ async def _awaiting_reply() -> list[dict]:
     # one past the tab's latest 100), a bounced address, or who's otherwise done
     # isn't. Bounded because this runs on every load of the tab.
     sent = await query_db(
-        "SELECT o.prospect_id, o.step, o.subject, o.body, o.sent_at, "
+        "SELECT o.prospect_id, o.kind, o.step, o.subject, o.body, o.sent_at, "
         "p.first_name, p.last_name, p.email AS prospect_email, p.company, "
         "p.status AS prospect_status FROM outbox o "
         "JOIN prospects p ON p.id = o.prospect_id "
-        "WHERE o.kind = 'sequence' AND o.status = 'sent' "
+        "WHERE o.kind IN ('sequence', 'manual') AND o.status = 'sent' "
         "AND p.status NOT IN ('replied', 'opted_out', 'lost', 'meeting', 'closed') "
         "AND COALESCE(p.email_status, '') != 'invalid' "
         "AND NOT EXISTS (SELECT 1 FROM conversations c JOIN prospects q ON q.id = c.prospect_id "
@@ -3450,7 +3826,7 @@ async def _awaiting_reply() -> list[dict]:
             "prospect_email": e.get("prospect_email") or "", "company": e.get("company") or "",
             "prospect_status": e.get("prospect_status") or "",
         })
-        row["emails"].append({"step": e["step"], "subject": e["subject"],
+        row["emails"].append({"kind": e["kind"], "step": e["step"], "subject": e["subject"],
                               "body": e["body"], "sent_at": e["sent_at"]})
         row["created_at"] = row.get("created_at") or e["sent_at"]
         row["updated_at"] = e["sent_at"]
@@ -4170,6 +4546,47 @@ def _require_approval_now() -> bool:
         return True
 
 
+async def _now_panel(*args) -> dict | None:
+    """The panel is a convenience: if it fails, what needs you still shows."""
+    try:
+        return await _whats_happening(*args)
+    except Exception:
+        logger.exception("the Today status line failed")
+        return None
+
+
+async def _whats_happening(state, config, pending: int, approved: int, paused: bool) -> dict | None:
+    """One plain answer to "why isn't it sending?", for the top of Today."""
+    if config is None:
+        return None
+    from sellbird.main import in_quiet_hours, seconds_until_quiet_hours_end
+    email = config.channels.email
+    if email.provider != "instantly":
+        state.set_reach(config)
+    ready = await state.count_writable_prospects()
+    marks = ",".join("?" for _ in state.writable_statuses())
+    unconfirmed = (await query_db(
+        f"SELECT COUNT(*) AS n FROM prospects WHERE status = 'new' AND email != '' "
+        f"AND source = 'import' AND email_status NOT IN ({marks})", state.writable_statuses()))[0]["n"]
+    last = await query_db("SELECT provider, model FROM usage_events WHERE model != '' "
+                          "ORDER BY created_at DESC LIMIT 1")
+    out = {"ready": ready, "unconfirmed": unconfirmed, "pending": pending, "approved": approved,
+           "approval": email.require_approval, "daily_limit": email.max_daily_sends,
+           "ai": {"provider": config.brain.provider,
+                  "model": config.brain.model or (last[0]["model"] if last and
+                                                  last[0]["provider"] == config.brain.provider else "")}}
+    if not _check_sellbird_pid():
+        out["state"] = "stopped"
+    elif paused:
+        out["state"] = "paused"
+    elif in_quiet_hours(config):
+        out["state"] = "resting"
+        out["resumes_at"] = int(time.time()) + seconds_until_quiet_hours_end(config)
+    else:
+        out["state"] = "working"
+    return out
+
+
 @app.get("/api/today")
 async def get_today():
     """What needs a human, right now.
@@ -4248,9 +4665,11 @@ async def get_today():
         if hold:
             from sellbird.sending_mode import held_message
             title, detail = held_message(hold, waiting=len(approved))
+            signed_out = "sign in with google again" in detail.lower()
             items.append({
                 "key": "sends-held", "tone": "bad", "title": title, "detail": detail,
-                "action": "Open the log", "tab": "controls",
+                "action": "Sign in again" if signed_out else "Open the log",
+                "tab": "inboxes" if signed_out else "controls",
             })
 
         if paused:
@@ -4396,7 +4815,8 @@ async def get_today():
                 "action": "Read conversations", "tab": "conversations",
             })
 
-        return {"items": items, "stats": stats}
+        return {"items": items, "stats": stats,
+                "now": await _now_panel(state, loaded, len(pending), len(approved), bool(paused))}
     except Exception as e:
         logger.exception("today load failed")
         return {"items": [], "stats": stats, "error": str(e)}

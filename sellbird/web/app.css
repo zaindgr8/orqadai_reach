@@ -968,16 +968,29 @@ select.form-input { padding-right: 8px; }
 
 /* ── Conversations ───────────────────────────────────────────── */
 
-.convo-card {
-  background: var(--surface); border: 1px solid transparent; border-radius: var(--r-lg);
-  box-shadow: var(--shadow-border); padding: var(--sp-5); margin-bottom: var(--sp-4);
+.convos { margin-top: var(--sp-4); }
+.convo-open { padding: 14px 20px 18px 66px; background: var(--hover); border-top: 1px solid var(--line); }
+.convo-open:empty { padding: 0; border: 0; }
+.convo-tags { display: flex; gap: 6px; flex: none; }
+.convo-when { flex: none; font-size: 12px; color: var(--fg3); white-space: nowrap; }
+.convos .draft-head .convo-when { min-width: 52px; text-align: right; }
+.cmsgs { margin-top: 8px; }
+.cmsg { border-top: 1px solid var(--line); }
+.cmsg:first-child { border-top: 0; }
+.cmsg > summary { display: flex; align-items: baseline; gap: 10px; padding: 9px 0; font-size: 13px; cursor: pointer; list-style: none; }
+.cmsg > summary::-webkit-details-marker { display: none; }
+.cmsg > summary b { flex: none; font-weight: 500; color: var(--fg2); }
+.cmsg.theirs > summary b { font-weight: 600; color: var(--fg); }
+.cmsg-line { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg3); }
+.cmsg.theirs[open] > summary .cmsg-line { visibility: hidden; }
+.cmsg-text { font-size: 13.5px; line-height: 21px; white-space: pre-line; overflow-wrap: anywhere; max-width: 68ch; padding-bottom: 12px; }
+.cmsg-quoted { padding-bottom: 12px; color: var(--fg3); }
+.cmsg-quoted > summary { font-size: 12px; cursor: pointer; padding-bottom: 6px; }
+.cmsg summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@container app (max-width: 640px) {
+  .convo-open { padding-left: 20px; }
+  .convos .convo-tags .badge:not(:last-child) { display: none; }
 }
-.convo-head { display: flex; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-4); flex-wrap: wrap; }
-.convo-head h3 { font-size: var(--fs-body); font-weight: 600; }
-.convo-head > div:nth-child(2) { min-width: 0; flex: 1 1 200px; }
-.convo-head h3, .convo-head .sub { overflow-wrap: anywhere; }
-.convo-head .sub { font-size: var(--fs-caption); color: var(--text-3); }
-.convo-head .tags { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
 .thread { display: flex; flex-direction: column; gap: var(--sp-2); }
 .thread-msg { max-width: min(78%, 62ch); padding: 10px 14px; border-radius: 14px; font-size: var(--fs-ui); line-height: 1.55; white-space: pre-wrap; }
 .thread-msg.sent { align-self: flex-end; background: var(--accent-soft); color: var(--text); box-shadow: inset 0 0 0 1px var(--accent-line); border-bottom-right-radius: 4px; }
@@ -1205,6 +1218,10 @@ dialog.modal::backdrop { background: rgb(0 0 0 / 0.45); }
 .modal-head .sub { font-size: var(--fs-ui); color: var(--text-2); margin-top: 4px; }
 .modal-body { padding: 0 var(--sp-5) var(--sp-5); }
 .modal-foot { position: sticky; bottom: 0; display: flex; justify-content: flex-end; gap: var(--sp-2); padding: var(--sp-4) var(--sp-5); border-top: 1px solid var(--line); background: var(--surface); }
+.email-full { font-size: 14px; line-height: 22px; white-space: pre-line; overflow-wrap: anywhere; user-select: text; }
+.email-foot { margin-top: var(--sp-4); font-size: 12px; line-height: 18px; color: var(--text-3); }
+.row-open { appearance: none; border: 0; padding: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.row-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .modal-section { padding-top: var(--sp-4); margin-top: var(--sp-4); border-top: 1px solid var(--line); }
 .modal-section h4 { font-size: var(--fs-ui); font-weight: 600; margin-bottom: var(--sp-2); }
 .modal-section p { font-size: var(--fs-ui); color: var(--text-2); line-height: 1.55; }
@@ -1228,6 +1245,9 @@ dialog.modal::backdrop { background: rgb(0 0 0 / 0.45); }
 .cmd-copy { display: flex; gap: var(--sp-2); align-items: center; margin-top: var(--sp-2); }
 .cmd-copy code { flex: 1; min-width: 0; padding: 8px 10px; border-radius: var(--r-sm); background: var(--surface-2); font: 400 var(--fs-caption)/1.5 var(--mono, ui-monospace, monospace); overflow-wrap: anywhere; }
 .form-hint { font-size: var(--fs-caption); color: var(--text-3); margin-top: 4px; }
+.compose-foot { display: flex; gap: var(--sp-2); align-items: flex-start; font-size: var(--fs-ui); margin-bottom: var(--sp-3); cursor: pointer; }
+.compose-error { color: var(--bad); font-size: var(--fs-ui); margin-top: var(--sp-2); }
+.compose-error:empty { display: none; }
 .notice { padding: var(--sp-3) var(--sp-4); border-radius: var(--r-md); font-size: var(--fs-ui); line-height: 1.55; margin-bottom: var(--sp-4); }
 .notice .setup-steps { margin: var(--sp-2) 0 var(--sp-3); padding-left: 1.3em; display: grid; gap: 4px; }
 .notice .setup-steps a { color: inherit; text-decoration: underline; }
@@ -1914,7 +1934,6 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .lookfor .chev { width: 14px; height: 14px; }
 @media (hover: hover) { .lookfor:hover { color: var(--fg); background: var(--subtle); } }
 .lookfor:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.convo-head.rowlink { border-radius: var(--r-ctl); }
 .chart { display: block; padding: 0; gap: 0; align-items: initial; }
 
 /* A banner says what is wrong and holds the button that fixes it. */
@@ -2124,3 +2143,43 @@ th.num .sortbtn { flex-direction: row-reverse; }
 .lock-token { margin-top: 22px; border-top: 1px solid var(--line); padding-top: 14px; font-size: var(--fs-caption); }
 .lock-token summary { cursor: pointer; color: var(--fg2); }
 .lock-token[open] summary { margin-bottom: 10px; }
+
+/* Your company: website learning, the check list, and Save all. */
+.co-train-row { align-items: flex-end; }
+.co-train-progress { margin-top: 14px; padding: 12px 14px; border-radius: var(--r-md); background: var(--soft); font-size: var(--fs-caption); }
+.co-train-progress.failed { background: var(--bad-bg); }
+.co-train-progress pre { margin-top: 8px; white-space: pre-wrap; font: 12px/1.45 var(--mono); color: var(--fg2); max-height: 140px; overflow: auto; }
+.co-train-progress .spin { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--accent-line);
+  border-top-color: var(--accent); border-radius: 50%; animation: co-spin .8s linear infinite; vertical-align: -1px; margin-right: 6px; }
+@keyframes co-spin { to { transform: rotate(360deg); } }
+.co-check { border-radius: var(--r-lg); padding: 16px 18px; margin-bottom: 16px; font-size: var(--fs-ui); }
+.co-check.missing { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line2); }
+.co-check.ok { background: var(--good-bg); }
+.co-check ul { list-style: none; margin-top: 10px; display: grid; gap: 6px; }
+.co-gap { display: inline-flex; align-items: center; gap: 10px; background: none; border: 0; padding: 2px 0;
+  font: inherit; color: var(--fg); cursor: pointer; text-align: left; }
+.co-gap:hover span:last-child { text-decoration: underline; }
+.co-savebar { position: sticky; bottom: 96px; z-index: 5; display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; flex-wrap: wrap; margin-top: 16px; padding: 12px 14px 12px 18px; border-radius: var(--r-lg);
+  background: var(--surface); box-shadow: var(--shadow-pop); }
+
+input[type="file"].form-input { height: auto; min-height: 0; padding: 10px 12px; }
+
+/* ── Today: what is happening now ── */
+.now-card { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 28px; }
+.now-card .grow { flex: 1; min-width: 240px; }
+.now-card .t { font-weight: 600; }
+.now-card .s { color: var(--fg2); margin-top: 4px; }
+
+/* ── Sending and keys: one kind of mailbox at a time ── */
+#provider-pick { margin: 0 0 12px; }
+#provider-pick button { height: 36px; padding: 0 14px; }
+.settings-row[hidden] { display: none; }
+.settings-row[data-provider] { border-top: 0; }
+
+/* Who gets email (Sending and keys) */
+.reach-card { margin-top: 12px; }
+.reach-row { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; cursor: pointer; }
+.reach-row input { margin-top: 4px; }
+.reach-bounce { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 10px 0; }
+.reach-bounce select { width: auto; }

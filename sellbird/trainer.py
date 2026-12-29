@@ -1,4 +1,4 @@
-"""Trainer — give Sellbird a URL and it learns everything about the product.
+"""Trainer — give Orqad Reach a URL and it learns everything about the product.
 
 Uses Cloudflare Browser Rendering /crawl API for deep site crawling.
 Falls back to manual scraping if no Cloudflare credentials are configured.
@@ -23,7 +23,7 @@ from sellbird.config import BrainConfig, load_brain_config
 from sellbird.public_http import UnsafeURLError, public_http_client
 from sellbird.state import StateManager
 
-logger = logging.getLogger("sellbird.trainer")
+logger = logging.getLogger("orqad_reach.trainer")
 
 MAX_OBJECTION_ATTEMPTS = 3
 
@@ -417,7 +417,7 @@ def write_trained_config(learned: dict, path: Path) -> dict:
     """Write a trained config to ``path`` without losing the operator's settings.
 
     The base is ``path`` itself when it exists. On a first training it is the
-    sellbird.yaml next to it (the template Sellbird ships, with the provider and
+    sellbird.yaml next to it (the template Orqad Reach ships, with the provider and
     compliance blocks), never a config found elsewhere on disk. A base that
     has content but can't be read as YAML is backed up before it is
     replaced. The new file is swapped in whole, so a failed write never
@@ -467,14 +467,14 @@ class Trainer:
         output_path: str = "sellbird.local.yaml",
         max_pages: int = 100,
     ):
-        """Train Sellbird on a product website.
+        """Train Orqad Reach on a product website.
 
         1. Deep crawl the site (Cloudflare /crawl or fallback)
         2. Analyze all content with the configured brain
         3. Extract product info, ICP, objections, competitive intel
         4. Generate complete config + product knowledge skill
         """
-        load_dotenv()
+        load_dotenv(PROJECT_ROOT / ".env")
         await self.state.init_db()
 
         url = _normalize_start_url(url)
@@ -486,9 +486,9 @@ class Trainer:
             return None
         base_url = f"{parsed.scheme}://{domain}"
 
-        logger.info(f"Training Sellbird on {base_url}...")
+        logger.info(f"Training Orqad Reach on {base_url}...")
         print(f"\n{'='*60}")
-        print(f"  Sellbird Training Mode")
+        print(f"  Orqad Reach Training Mode")
         print(f"  Learning from: {base_url}")
         print(f"{'='*60}\n")
 
@@ -510,7 +510,7 @@ class Trainer:
 
         if not self.scraped_pages:
             if getattr(crawler, "blocked", False):
-                print(f"\nERROR: {base_url} points to a local or private address. Sellbird only")
+                print(f"\nERROR: {base_url} points to a local or private address. Orqad Reach only")
                 print("learns from public websites, so it never reaches into your own network.")
                 print("Train on the live public site instead.")
             else:
@@ -687,7 +687,7 @@ resolves to the wrong place on Earth instead of failing loudly.
 "titles" MUST be literal job titles exactly as they'd appear on a business
 card or LinkedIn profile ("Owner", "CEO", "President", "Plant Manager",
 "Practice Manager") — never a customer-segment or persona label ("Business
-Owner Segment", "Decision Maker", "Healthcare Professional"). Sellbird matches
+Owner Segment", "Decision Maker", "Healthcare Professional"). Orqad Reach matches
 a found contact's title against this list by substring, so a descriptive
 label instead of a real title means every real contact silently fails to
 match and gets discarded. If the buyer is an INDIVIDUAL bought into by
@@ -942,7 +942,7 @@ What prospects do instead of buying a solution like ours:
 **Migration angle:** {comp.get('migration_angle', 'N/A')}
 
 **When a prospect says "We use {name}":**
-"That's a solid tool. The teams that've moved to {product_name} from {name} tell us the biggest difference is {comp.get('how_we_win', 'the experience')}. Worth a quick comparison?"
+Acknowledge {name} is a fair choice, then say in one sentence what we do differently (above). Never claim customers switched from them.
 
 ---
 """
@@ -1036,7 +1036,7 @@ def main():
         print("  CLOUDFLARE_ACCOUNT_ID=your_account_id")
         print("  CLOUDFLARE_API_TOKEN=your_api_token")
         print("")
-        print("Without Cloudflare credentials, Sellbird will use basic HTTP")
+        print("Without Cloudflare credentials, Orqad Reach will use basic HTTP")
         print("scraping (no JavaScript rendering, limited page discovery).")
         sys.exit(1)
 

@@ -1,17 +1,16 @@
 """Email discovery — pattern-first, verify-once, honest about confidence.
 
-Raw SMTP probing is largely dead against Google Workspace and Microsoft
-365 (which host most B2B mail): they tarpit probers or accept every
-recipient and bounce later. So instead of brute-forcing every name
-permutation, this pipeline:
+Many mail servers accept every recipient and bounce later, or refuse a home
+connection outright. So instead of brute-forcing every name permutation, this
+pipeline:
 
 1. Classifies the domain by its MX host (google / microsoft / gateway / other).
 2. Derives the domain's email PATTERN once — from cache, then Hunter's
    free domain-search, then known addresses scraped off the site, else a
    sensible default — collapsing N guesses to one candidate.
-3. Verifies that single candidate through the best available channel for
-   the domain type: a real-verdict API (Reoon, ZeroBounce for the big
-   providers), Hunter, or SMTP for small self-hosted servers.
+3. Verifies that single candidate: first by asking the company's own mail
+   server, free, trusted only when it tells the address from a made-up one;
+   then through a verifier key (ZeroBounce, Reoon, Hunter) for the rest.
 4. Detects catch-all domains and buckets them as ``risky`` instead of
    pretending they're verified.
 
@@ -22,8 +21,8 @@ Only ``verified`` (and optionally ``risky``) should ever be emailed.
 import asyncio
 import logging
 import os
-import random
 import re
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Optional
@@ -32,7 +31,7 @@ import dns.resolver
 import aiosmtplib
 import httpx
 
-logger = logging.getLogger("sellbird.email_finder")
+logger = logging.getLogger("orqad_reach.email_finder")
 
 # Cache MX host + type per domain to avoid repeated lookups.
 _mx_cache: dict[str, Optional[str]] = {}
@@ -305,7 +304,7 @@ def site_email_evidence(
 # query parameter ends up in `sellbird run`'s output. Hunter accepts the key in
 # a header, so it never enters a URL. Reoon and ZeroBounce only take it as a
 # query parameter: there the httpx/httpcore loggers are held at WARNING
-# (sellbird.main) and anything Sellbird logs itself goes through _redact().
+# (sellbird.main) and anything Orqad Reach logs itself goes through _redact().
 
 def _hunter_headers(api_key: str) -> dict:
     """Hunter reads the key from X-API-KEY (documented alternative to the
@@ -385,7 +384,7 @@ def _hunter_api_key() -> str:
 # Hunter's free tier is 25 domain-searches/month for the whole account, and
 # every call spends one no matter how many people it returns. Paid plans set
 # HUNTER_MONTHLY_SEARCHES to their own allowance. Every domain-search call in
-# Sellbird draws from this one counter, so the pattern lookup and Scout's
+# Orqad Reach draws from this one counter, so the pattern lookup and Scout's
 # named-contact strategy can't each assume they have the full quota.
 HUNTER_FREE_MONTHLY_SEARCHES = 25
 
@@ -603,52 +602,80 @@ async def verify_hunter(email: str, api_key: str) -> Optional[dict]:
     return {"status": status, "catch_all": bool(data.get("accept_all"))}
 
 
-async def verify_email_smtp(email: str) -> Optional[bool]:
-    """SMTP RCPT check — only trustworthy for small, self-hosted mail servers.
+# What a mail server says when the mailbox itself doesn't exist. A refusal
+# without one of these is about the caller (a home IP on a blocklist, too many
+# recipients, greylisting) and says nothing about the address.
+_NO_SUCH_MAILBOX = re.compile(
+    r"\b5\.1\.(?:1|10)\b|user unknown|unknown user|no such (?:user|recipient|mailbox)|"
+    r"(?:mailbox|address|account|recipient|user) (?:\S+ )?(?:does not|doesn't) exist|"
+    r"undeliverable address|mailbox not found|invalid recipient",
+    re.IGNORECASE)
+_CALLER_REFUSED = re.compile(
+    r"\b5\.7\.\d+\b|spamhaus|block(?:ed|list)|blacklist|reputation|too many|dynamic ip|policy",
+    re.IGNORECASE)
 
-    Returns True (accepted), False (rejected), or None (couldn't tell).
-    Port 25 is blocked on most cloud hosts, so this frequently returns None.
-    """
-    if "@" not in email:
+
+def _rcpt_verdict(code: int, message: str) -> Optional[bool]:
+    """True accepted, False no such mailbox, None when the reply can't say."""
+    if code in (250, 251):
+        return True
+    if 500 <= code < 600 and _NO_SUCH_MAILBOX.search(message or "") \
+            and not _CALLER_REFUSED.search(message or ""):
         return False
-    domain = email.rsplit("@", 1)[1]
+    return None
+
+
+def _mail_server(host: str) -> aiosmtplib.SMTP:
+    # A neutral name: the default would tell the server this computer's own.
+    return aiosmtplib.SMTP(hostname=host, port=25, timeout=10,
+                           local_hostname="localhost.localdomain", validate_certs=False)
+
+
+async def verify_email_smtp(email: str) -> Optional[str]:
+    """Ask the company's own mail server about an address. Sends no email.
+
+    In one session it asks about the address and about a made-up one at the
+    same domain, so the answer is only trusted when the server tells them
+    apart:
+
+    - "verified": it accepts the address and says the made-up one doesn't exist
+    - "invalid": it says the address doesn't exist
+    - "risky": it accepts both, so it accepts anything (catch-all)
+    - None: it couldn't be asked, or its answer is about this computer
+      (Microsoft 365 refuses most home connections, many networks block port 25)
+    """
+    local, _, domain = (email or "").strip().rpartition("@")
+    if not local or not domain or re.search(r"[\s<>]", email):
+        return None
     mx_host = await get_mx_host(domain)
     if not mx_host:
         return None
-    smtp = aiosmtplib.SMTP(hostname=mx_host, port=25, timeout=10)
+    smtp = _mail_server(mx_host)
     try:
         await smtp.connect()
         await smtp.ehlo()
-        await smtp.mail("verify@example.com")
-        code, _ = await smtp.rcpt(email)
-        if code == 250:
-            return True
-        if code in (550, 551, 553):
-            return False
-        return None
+        reply = await smtp.execute_command(b"MAIL", b"FROM:<>")
+        if reply.code >= 400:
+            return None
+
+        async def ask(address: str) -> Optional[bool]:
+            r = await smtp.execute_command(b"RCPT", f"TO:<{address}>".encode())
+            return _rcpt_verdict(r.code, str(r.message))
+
+        real = await ask(email.strip())
+        if real is None:
+            return None
+        if real is False:
+            return "invalid"
+        made_up = await ask(f"zz{uuid.uuid4().hex[:14]}@{domain}")
+        if made_up is None:
+            return None
+        return "risky" if made_up else "verified"
     except Exception as e:
-        logger.debug(f"SMTP verification failed for {email}: {e}")
+        logger.debug(f"Mail server check failed for a {domain} address: {type(e).__name__}")
         return None
     finally:
-        try:
-            await smtp.quit()
-        except Exception:
-            pass
-
-
-async def detect_catch_all(domain: str) -> Optional[bool]:
-    """Probe a definitely-fake address; if accepted, the domain is catch-all.
-
-    Only works where SMTP probing works at all (small hosts). Returns None
-    when we can't tell.
-    """
-    fake = f"zz-no-such-user-{random.randint(10000, 99999)}@{_clean_domain(domain)}"
-    result = await verify_email_smtp(fake)
-    if result is True:
-        return True   # accepted a fake address → catch-all
-    if result is False:
-        return False  # rejected a fake address → not catch-all
-    return None
+        smtp.close()
 
 
 def _status_from_verdict(verdict: dict) -> Optional[str]:
@@ -668,65 +695,39 @@ def _status_from_verdict(verdict: dict) -> Optional[str]:
 async def _verify_candidate(email: str, mx_type: str, env) -> tuple[Optional[str], bool]:
     """Run the best available verifier for this domain type.
 
-    Returns (status_or_None, catch_all_seen). Order is chosen so scarce
-    paid-ish credits are spent only where they actually resolve the domain.
+    Returns (status_or_None, catch_all_seen). The company's own mail server is
+    asked first: it is free, needs no key, and is only believed when it can
+    tell the address from a made-up one. The verifier keys, whose credits are
+    scarce, are spent on what it can't settle.
     """
     reoon_key = getattr(env, "reoon_api_key", "") if env else ""
     zerobounce_key = getattr(env, "zerobounce_api_key", "") if env else ""
     hunter_key = _hunter_api_key()
 
-    catch_all_seen = False
+    direct = await verify_email_smtp(email)
+    if direct in ("verified", "invalid"):
+        return direct, False
+    catch_all_seen = direct == "risky"
 
-    # Big providers: ZeroBounce first (its engine cracks their catch-alls),
-    # then Reoon, then Hunter. SMTP is useless/misleading here.
-    if mx_type in ("google", "microsoft", "gateway"):
-        channels = []
-        if zerobounce_key:
-            channels.append(lambda: verify_zerobounce(email, zerobounce_key))
-        if reoon_key:
-            channels.append(lambda: verify_reoon(email, reoon_key))
-        if hunter_key:
-            channels.append(lambda: verify_hunter(email, hunter_key))
-        for channel in channels:
-            verdict = await channel()
-            if verdict is None:
-                continue
-            if verdict.get("catch_all"):
-                catch_all_seen = True
-            status = _status_from_verdict(verdict)
-            if status is not None:
-                return status, catch_all_seen
-        return None, catch_all_seen
-
-    # Small / self-hosted: Reoon → SMTP (still works here) → Hunter.
+    # ZeroBounce first on the big providers: its engine cracks their catch-alls.
+    channels = []
+    if zerobounce_key and mx_type in ("google", "microsoft", "gateway"):
+        channels.append(lambda: verify_zerobounce(email, zerobounce_key))
     if reoon_key:
-        verdict = await verify_reoon(email, reoon_key)
-        if verdict:
-            if verdict.get("catch_all"):
-                catch_all_seen = True
-            status = _status_from_verdict(verdict)
-            if status is not None:
-                return status, catch_all_seen
-
-    smtp = await verify_email_smtp(email)
-    if smtp is True:
-        # Confirm it's not just a catch-all before trusting "verified".
-        if await detect_catch_all(email.split("@")[1]) is True:
-            return "risky", True
-        return "verified", catch_all_seen
-    if smtp is False:
-        return "invalid", catch_all_seen
-
+        channels.append(lambda: verify_reoon(email, reoon_key))
     if hunter_key:
-        verdict = await verify_hunter(email, hunter_key)
-        if verdict:
-            if verdict.get("catch_all"):
-                catch_all_seen = True
-            status = _status_from_verdict(verdict)
-            if status is not None:
-                return status, catch_all_seen
+        channels.append(lambda: verify_hunter(email, hunter_key))
+    for channel in channels:
+        verdict = await channel()
+        if not verdict:
+            continue
+        if verdict.get("catch_all"):
+            catch_all_seen = True
+        status = _status_from_verdict(verdict)
+        if status is not None:
+            return status, catch_all_seen
 
-    return None, catch_all_seen
+    return direct, catch_all_seen
 
 
 async def verify_published_address(email: str, env=None) -> str:

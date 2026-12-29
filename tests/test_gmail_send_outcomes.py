@@ -199,3 +199,13 @@ async def test_metadata_exception_cannot_undo_confirmed_send(monkeypatch):
     assert result.ok and result.message_id == 'confirmed'
     assert result.thread_ref == ''
     assert len(posts) == 1
+
+
+@pytest.mark.asyncio
+async def test_no_token_means_signed_out_and_nothing_sent(monkeypatch):
+    p = transport_provider(monkeypatch, lambda r: pytest.fail('nothing may be sent'))
+    p._token = AsyncMock(return_value=None)
+    p._token_problem = 'Google rejected the saved Gmail sign-in (400).'
+    result = await p.send_email('recipient@example.invalid', 'Synthetic', 'Hello')
+    assert (result.ok, result.signed_out, result.uncertain) == (False, True, False)
+    assert 'rejected' in result.error

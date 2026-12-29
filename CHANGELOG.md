@@ -1,14 +1,69 @@
 # Changelog
 
-Notable changes to Sellbird, called Harvey until 0.4.0. Dates are release dates; the format follows
+Notable changes to Orqad Reach, called Harvey until 0.4.0. Dates are release dates; the format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) loosely and versions
 follow [semver](https://semver.org/), with the caveat that Harvey is pre-1.0 and
 minor versions can still change behaviour.
 
 ## [Unreleased]
 
+### Added
+
+- **Write and send an email yourself**, without opening your mailbox: *Write an
+  email* on Outbound and on a person's page, *Reply* in a conversation. It goes
+  out at once from your connected mailbox and is kept with that person's history.
+  The never-email list, Pause and the daily limit still apply, and automatic
+  emails waiting for that person are cancelled.
+- **Read any queued or sent email in full.** On Waiting for you, click a row
+  under Approved and scheduled, Recently sent or Didn't send.
+- **Cancel one approved email** from the list or the open email. The follow-ups
+  after it are cancelled with it; everything else keeps sending.
+- **Choose who gets email** under Sending and keys: confirmed addresses only,
+  catch-all ones too, or everyone except known-bad ones. The bounce limit that
+  pauses sending is there as well.
+- **Several people on one install.** `sellbird accounts` adds email
+  sign-in and gives each person their own database, settings, keys, mailbox and
+  engine. The owner creates users with a password, resets it and blocks people on
+  a Users page. Sign-up by the person themselves goes through Supabase Auth. See [docs/dashboard.md](docs/dashboard.md).
+- **Today says what is happening now**: resting, writing, stopped or paused,
+  when it resumes, who is left out and which model writes.
+- **Choose your kind of mailbox with a button** in Sending and keys, instead of
+  editing the config file.
+- **Upload your own leads on the People page.** Choose a CSV from any lead
+  tool: Orqad Reach shows what it will add, checks each address, writes to the
+  good ones and handles the replies. Website, industry and city are used too. A
+  row with a website and no email becomes a company where the Scout looks for a
+  person. `sellbird import` reads the same columns.
+
+### Changed
+
+- **Replies is a short list.** One line per conversation with the last thing they
+  said; click to open it, and click a message to read it in full. Replies are shown
+  without styling code, link addresses and small print, with the original one
+  click away. Someone who took your offer comes first under Needs you.
+- **Addresses are checked with the company's own mail server first.** It is
+  free, needs no key and sends no email. The answer counts only when the server
+  accepts the address and refuses a made-up one at the same domain. Verifier
+  credits are spent only on what that can't settle.
+
 ### Fixed
 
+- **Training no longer writes about customers who switched** when the website
+  doesn't mention any.
+- **The free OpenStreetMap source finds wholesalers** and Indian, Pakistani and
+  Middle Eastern restaurants.
+- **An expired Gmail sign-in no longer uses up approved email.** Emails that
+  couldn't be sent because the mailbox was signed out were marked failed; they
+  now stay approved and wait, and Today has a "Sign in again" button. The main
+  mailbox connected a second time as an extra inbox is now treated as the one
+  mailbox it is, under one daily cap.
+- A new database could be left half made when several requests opened it at once.
+- A home set with `SELLBIRD_HOME` no longer picks up the checkout's `.env`.
+- With `send_window` on, quiet hours again only read replies and send what's
+  due; prospecting and writing ran too.
+- **A mail server that refuses this computer no longer makes an address
+  "invalid".** A blocklisted home connection, a policy refusal or "too many
+  recipients" was read as "no such mailbox", so good contacts could be dropped.
 - **An SMTP inbox that can't log in to IMAP holds sending instead of reading
   as empty.** A refused IMAP login (a Gmail account that wants an app
   password, a changed password) was logged and then reported as "no new
@@ -25,15 +80,15 @@ minor versions can still change behaviour.
 
 ## [0.5.0] - 2026-11-24
 
-**Your sales team, inside your agent.** Sellbird now lives where you already
+**Your sales team, inside your agent.** Orqad Reach now lives where you already
 work: in Claude Code, Claude desktop and Codex.
 
 - **Connect in one click.** `sellbird connect`, or Connect in the dashboard
-  under Set up, Your agent, adds Sellbird to Claude Code, Claude desktop and
+  under Set up, Your agent, adds Orqad Reach to Claude Code, Claude desktop and
   Codex. No config files to edit, no keys pasted anywhere. Your agent gets its
   own key with limited reach.
 - **Ask your agent "What needs me?"** It answers with a card in the chat: what
-  Sellbird did, what is waiting for your OK, how each campaign is doing. One
+  Orqad Reach did, what is waiting for your OK, how each campaign is doing. One
   click opens the full app beside the chat, already signed in.
 - **A new app, built around your agent.** A dock with six places (Today,
   Outbound, Inbound, People, Calendar, Numbers) and Set up. Pages open with
@@ -51,7 +106,7 @@ work: in Claude Code, Claude desktop and Codex.
 ```bash
 git pull
 pip install -e .
-sellbird connect        # once, to add Sellbird to your agents
+sellbird connect        # once, to add Orqad Reach to your agents
 sellbird dashboard
 ```
 
@@ -66,12 +121,12 @@ sellbird dashboard
   Twilio keys and a recorded yes per person, webhooks need an address under
   `webhooks:`, and form leads need `inbound.form_senders`. Sequences keep three
   emails unless you set `writer.sequence_length`.
-- **Reconnect your agents.** If you added Sellbird to Claude Code, Claude
+- **Reconnect your agents.** If you added Orqad Reach to Claude Code, Claude
   desktop or Codex by hand (or with `sellbird mcp install`), run
   `sellbird connect`: it shows the change, replaces the old entry on your yes
   and keeps a copy of each settings file. Start a new Claude Code or Codex
   session; quit Claude desktop completely and open it again. Then ask "Open
-  Sellbird".
+  Orqad Reach".
 - **Bookmarks still work.** The dashboard's old tab names (`#inbox`,
   `#contacts` and so on) open the matching page in the new dock.
 - **Coming from Harvey (before 0.4)?** Your files are renamed on first run
@@ -93,11 +148,11 @@ sellbird dashboard
   shift, a draft opens and closes smoothly and can reverse mid-way, and reduced
   motion keeps fades only.
 
-- **`sellbird connect`: Sellbird in your agent in one step.** It finds Claude
+- **`sellbird connect`: Orqad Reach in your agent in one step.** It finds Claude
   Code, Claude desktop and Codex on this machine, shows what it will add to
   each, and adds them all on one yes; `--remove` takes it out. Claude desktop
   is a new target (`sellbird mcp install claude-desktop` too), edited with the
-  same care as the others: merge, backup, verify, never a token, and a Sellbird
+  same care as the others: merge, backup, verify, never a token, and a Orqad Reach
   entry it didn't write is left alone. The setup wizard ends by offering it, and Set up, Your agent has a
   Connect, Reconnect or Remove button for each agent. Those buttons answer
   only your own dashboard sign-in, never a browser pane your agent opened.
@@ -109,7 +164,7 @@ sellbird dashboard
   endings and a byte-order mark, and stops cleanly when another app has the
   file open.
 
-- **Sellbird inside your agent app.** `dashboard_open` gives your agent a
+- **Orqad Reach inside your agent app.** `dashboard_open` gives your agent a
   link that opens the full dashboard in its app's browser pane, signed in.
   The link carries a one-use code that lasts two minutes, never your
   dashboard token; Set up, Your agent lists signed-in panes and signs them
@@ -121,14 +176,14 @@ sellbird dashboard
 - **The dock has seven places, as in the approved prototype.** Outbound
   (waiting for you, replies, campaigns, finding businesses, signals, social)
   and Inbound (leads, texts, mentions) replace Inbox. Set up opens with
-  *Everything Sellbird does*: every part of the suite with its state and one
+  *Everything Orqad Reach does*: every part of the suite with its state and one
   button each. Views and filters are quiet text tabs on one line, a row that
   only opens something is the link itself, labels are plain words unless they
   need you, and lists sit on the page with hairlines between rows. The dock
   hides its words below 460 pixels and still fits 320.
 
 - **One recommended service per job.** `sellbird recommended` (and Set up,
-  and Today) names the one service Sellbird recommends for warmup, checking
+  and Today) names the one service Orqad Reach recommends for warmup, checking
   addresses, finding businesses and finding people, and why. Finding
   businesses and people stays free by default; Today now suggests, without
   blocking, a paid option for when the free list runs thin. Every link lives
@@ -140,25 +195,25 @@ sellbird dashboard
   local and seasonal, in their words) and you can add your own. You switch on
   the ones you want under Outbound → Social; your agent drafts posts from them
   for LinkedIn, Instagram, Facebook or X; every draft waits for your
-  approval. Sellbird posts nothing and stores no social login: you post the
+  approval. Orqad Reach posts nothing and stores no social login: you post the
   approved text, or the agent you connected the account to does. Agent tools
   `social_playbooks`, `social_playbook_get`, `social_post_draft` and
   `social_post_mark_posted`, with `skills/posting_to_social.md`. See
   `docs/social.md`.
 
-- **Brand mentions.** Sellbird searches for the names and questions you
+- **Brand mentions.** Orqad Reach searches for the names and questions you
   watch and lists what it finds under Inbound → Mentions: make one a lead (a
   person with the source "Mention"), copy a drafted reply to post from your
   own account, note it or skip it. Hacker News and news articles need no
   key; Reddit and YouTube use your own free keys; a web search uses your
   Serper or TinyFish key and is off until you add it. It checks every few
-  hours while Sellbird runs, never posts, and scrapes no social site. Agent
+  hours while Orqad Reach runs, never posts, and scrapes no social site. Agent
   tools `mentions_list`, `mentions_check`, `mention_watch_propose`,
   `mention_update` and `mention_to_lead`, with `skills/brand_mentions.md`.
   See `docs/mentions.md`.
 
-- **Inbound leads, the local way.** Sellbird hosts no forms, so leads arrive
-  by checking in: form notification emails in an inbox Sellbird already reads
+- **Inbound leads, the local way.** Orqad Reach hosts no forms, so leads arrive
+  by checking in: form notification emails in an inbox Orqad Reach already reads
   become leads (`inbound.form_senders`, plus the form tools it knows), your
   agent can add one from anywhere (`lead_add`, `lead_answer_draft`,
   `leads_list`), and so can you (Inbound → Leads, or `sellbird leads add`). A
@@ -169,7 +224,7 @@ sellbird dashboard
 
 - **Five more screens in the dashboard.** *Email records* (Set up) reads MX,
   SPF, DKIM and DMARC on each domain you send from and says what to change;
-  Sellbird never writes DNS. *Opt-outs and bounces* is the never-email list
+  Orqad Reach never writes DNS. *Opt-outs and bounces* is the never-email list
   with the reason for each entry, add, remove and CSV export. *Limits and
   rules* puts the stop button, every sending limit and anything that sends
   without you in one place. *Your agent* shows what your coding agent may do,
@@ -193,7 +248,7 @@ sellbird dashboard
 
 - **Events other tools can listen to.** Every reply, new lead, booking and
   stage change is recorded as an event and, when you add an address under
-  `webhooks:`, sent there as a signed POST (`Sellbird-Signature`, HMAC-SHA256)
+  `webhooks:`, sent there as a signed POST (`Orqad-Reach-Signature`, HMAC-SHA256)
   with retries. Works with Zapier, n8n, Make or your own code. See
   `docs/events.md` and Set up → Events and webhooks.
 
@@ -227,7 +282,7 @@ sellbird dashboard
   followed. Before, these sites fell back to the published info@ address.
 - **French opt-outs.** `compliance.opt_out_line` accepts French wording ("Pas intéressé? Répondez-moi simplement et je ne vous écrirai plus."), with or without accents; before, a French line failed validation and the whole config wouldn't load. Replies saying "non merci", "ARRÊT", "désabonnez-moi", "ne m'écrivez plus" or "pas intéressé" are caught by rule like the English, Hebrew and Spanish ones, and "Envoyé de mon iPhone" no longer hides a bare opt-out.
 - **A menu-bar app.** `sellbird tray` (macOS menu bar, Windows tray)
-  starts the dashboard when needed, starts and stops Sellbird, pauses and
+  starts the dashboard when needed, starts and stops Orqad Reach, pauses and
   resumes sending and opens the dashboard unlocked. `sellbird autostart
   install` starts it at login. See "The menu-bar app" in
   [docs/configuration.md](docs/configuration.md).
@@ -246,21 +301,21 @@ sellbird dashboard
   remove one. See "Several sending inboxes" in
   [docs/configuration.md](docs/configuration.md).
 - **An MCP server for your coding agent.** `sellbird mcp install` adds
-  Sellbird to Claude Code (or Codex), showing the change first. The agent
-  reads everything Sellbird knows, estimates discovery costs and can pause
+  Orqad Reach to Claude Code (or Codex), showing the change first. The agent
+  reads everything Orqad Reach knows, estimates discovery costs and can pause
   sending, through the running dashboard with its own token
   (`data/agent-token`). Every approval, setting, key, purchase and resume
   stays yours: the agent's token reaches only a short allowlist of routes.
   An extension can add tools and open its own routes to the agent. See
   "Your coding agent (MCP)" in [docs/configuration.md](docs/configuration.md).
-- **Suppressions.** Addresses and whole domains Sellbird never emails,
+- **Suppressions.** Addresses and whole domains Orqad Reach never emails,
   kept in the database: an opt-out or a bounce adds the address, and
   `sellbird suppressions` lists, adds and removes them. A suppressed domain
   covers its subdomains. Nothing suppressed is staged, sent, or uploaded to
   Instantly. Undoing someone's opt-out lifts its suppression too.
   `compliance.do_not_contact` stays the hand-kept list in `sellbird.yaml`.
 - **Send rules and headers for extensions.** An extension can hold or cancel
-  an email after Sellbird's own checks, and add headers such as
+  an email after Orqad Reach's own checks, and add headers such as
   `List-Unsubscribe`. An email that needs headers its inbox can't carry
   waits rather than going out without them. See [docs/extensions.md](docs/extensions.md).
 - **Mail providers take who they send as, and where their sign-in lives.**
@@ -271,8 +326,8 @@ sellbird dashboard
   than the inbox being connected saves nothing.
 - **Extensions.** A separate package can add dashboard routes, steps that
   run each heartbeat cycle and `sellbird` subcommands through the
-  `sellbird.extensions` entry point, without patching Sellbird. A failing
-  extension stops Sellbird with its name; a failing step is logged and
+  `sellbird.extensions` entry point, without patching Orqad Reach. A failing
+  extension stops Orqad Reach with its name; a failing step is logged and
   skipped. `sellbird.dashboard.build_app(guard=, routers=)` serves the
   dashboard for someone else, with its own sign-in and a per-request home.
   See [docs/extensions.md](docs/extensions.md).
@@ -284,7 +339,7 @@ sellbird dashboard
   settings kept somewhere other than `sellbird.yaml`. A self-hosted install
   behaves exactly as before.
 - **Runs from a home folder, not only from a checkout.** Installed with `pip`
-  or `pipx`, Sellbird used to look for its config, prompts and skills inside
+  or `pipx`, Orqad Reach used to look for its config, prompts and skills inside
   site-packages. Now one home folder holds them: `SELLBIRD_HOME` if set, else
   the checkout (unchanged), else the per-user data folder. The package ships
   the defaults and copies in what's missing on first run, never overwriting
@@ -293,7 +348,7 @@ sellbird dashboard
 - **Verifier API keys stay out of logs** (from #185 by @techity-mushtaque).
   Hunter's key now goes in the `X-API-KEY` header; Reoon and ZeroBounce only
   take it in the URL, so the `httpx` and `httpcore` loggers stay at WARNING and
-  Sellbird's own debug lines blank the key out of error text.
+  Orqad Reach's own debug lines blank the key out of error text.
 - **`channels.email.min_write_score`** (default 0): the writer skips prospects
   scored below it. Scout also checks `compliance.do_not_contact` before
   reading a listed company's site or spending verification credits on it.
@@ -301,7 +356,7 @@ sellbird dashboard
   `sellbird setup` now offers to get a free key for the cold-email check with
   just an email address, instead of sending people to a web page and back, and
   `sellbird precleared-key` does the same later (`--email` asks nothing, for a
-  coding agent setting Sellbird up). The key is saved in `.env` as
+  coding agent setting Orqad Reach up). The key is saved in `.env` as
   `PRECLEARED_API_KEY` and never printed. When the keyless allowance (10 checks
   a day) runs out, the Today page, `sellbird status` and the Outbox reason point
   to the command. Free keys now give 100 checks a day for their first 14 days,
@@ -310,9 +365,9 @@ sellbird dashboard
 ### Changed
 
 - **Contributor License Agreement.** Outside contributors now sign the
-  [Sellbird CLA](CLA.md) once, by commenting on their first pull request. They
-  keep their copyright and give Sellbird a license to use the contribution in
-  any version of Sellbird, hosted included. A bot checks every pull request.
+  [Orqad Reach CLA](CLA.md) once, by commenting on their first pull request. They
+  keep their copyright and give Orqad Reach a license to use the contribution in
+  any version of Orqad Reach, hosted included. A bot checks every pull request.
   The DCO sign-off stays.
 
 - **Today, by importance.** One column: the answer, the four numbers, Finish
@@ -333,18 +388,18 @@ sellbird dashboard
   ready. The postal address, opt-out line, booking link and your form's sender
   address can now be edited in the dashboard.
 - **Inbound and signals as steps.** Leads from your website is three steps:
-  an inbox Sellbird reads, your form's emails sent there, a test. Choosing
-  signals is a named setup step, and People links to what Sellbird looks for.
+  an inbox Orqad Reach reads, your form's emails sent there, a test. Choosing
+  signals is a named setup step, and People links to what Orqad Reach looks for.
 - **The chat cards match the dashboard.** Today, Waiting for you and a campaign
   report open with the answer sentence, show stat tiles with sparklines and the
   change against the period before, and mark what only you can approve. They
-  still only show and link. A button turns the Sellbird tab you already have
+  still only show and link. A button turns the Orqad Reach tab you already have
   open (a side panel, a pane or your browser) to that page, through a new
   "go to" channel: only a page name travels, never a token or a code, and only
   signed-in tabs listen. With no tab open the app may open a one-use sign-in
   link (Codex won't: it opens only https links from a card); otherwise the card
-  says to open Sellbird first. A card never posts into the chat. Claude Code
-  doesn't yet pass a card's clicks on to Sellbird, so each card also carries a
+  says to open Orqad Reach first. A card never posts into the chat. Claude Code
+  doesn't yet pass a card's clicks on to Orqad Reach, so each card also carries a
   pass and posts the click straight to the dashboard (`POST
   /api/navigate/card`, the one route open cross-origin). A pass can only
   switch the page of a tab that is already open and signed in, lasts 30
@@ -352,7 +407,7 @@ sellbird dashboard
   browser won't let a card reach this machine, the card says so and offers a
   prompt to copy instead. Cards fill the width the app gives them.
 - **Set up in groups** (Get started, Sending, Finding people, Inbound, Your
-  agent, Account, Everything Sellbird does) with an index when there is room.
+  agent, Account, Everything Orqad Reach does) with an index when there is room.
   Whole rows open what they are about on People, Companies, Leads and Replies.
 
 - **Sequences have no fixed length.** `writer.sequence_length` (default 3) sets
@@ -360,24 +415,24 @@ sellbird dashboard
   for exactly three and drop anything past five. Follow-ups to a person stop
   on a reply, a booked meeting or an opt-out.
 - **Every person has a stage and a source.** Stages are new, talking, meeting
-  booked, proposal, won and lost. Sellbird moves people forward as things
+  booked, proposal, won and lost. Orqad Reach moves people forward as things
   happen and never backwards; you or your agent set proposal and won. Source
   says where they came from (cold email, import and so on). People, Numbers
   and the new `/api/pipeline` show both.
 - **A booking stops follow-ups.** Mark a meeting on People, let your agent
-  record it (`meeting_record`), or let Sellbird catch a reply that says "I
+  record it (`meeting_record`), or let Orqad Reach catch a reply that says "I
   booked a time": queued emails to that person and their colleagues are
   cancelled and they move to meeting booked. Calendar shows timed meetings
   and your booking link.
 
 - **The dashboard has a new frame.** The 15-tab sidebar is replaced by a dock
   with six places (Today, Inbox, People, Calendar, Numbers, Set up), in the
-  Pale Harbor colours with the real Sellbird logo. Every earlier tab is still
+  Pale Harbor colours with the real Orqad Reach logo. Every earlier tab is still
   there, inside one of the six. The layout sizes to its own container, so it
   works at 320 pixels wide inside an agent's panel as well as full width, in
   light and dark. Calendar and Numbers are new screens over data the engine
   already kept. Screens have addresses (`#outbox`, `#signals`).
-- **The writer sees what Sellbird read off a company's own site.** The free
+- **The writer sees what Orqad Reach read off a company's own site.** The free
   homepage signals (no structured data, a site untouched for six months, a very
   small sitemap, AI crawlers blocked) were collected but
   never reached the writer's prompt, so an email asked to name one concrete
@@ -447,35 +502,35 @@ sellbird dashboard
   are. `sellbird warmup` no longer checks `yourcompany.com`, the example
   address in the template, as if it were yours. The browser tab's title
   follows the page you are on. The setup wizard's banner lines up again.
-- **Hosted Sellbird isn't promised before it ships.** Connect, Your agent and
-  Everything Sellbird does no longer send ChatGPT users or the phone line and
+- **Hosted Orqad Reach isn't promised before it ships.** Connect, Your agent and
+  Everything Orqad Reach does no longer send ChatGPT users or the phone line and
   hosted forms to a hosted version that isn't out yet.
 
 ## [0.4.0] - 2026-11-06
 
 ### Changed
 
-- **Harvey is now Sellbird.** The package, the `sellbird` command,
+- **Harvey is now Orqad Reach.** The package, the `sellbird` command,
   `sellbird.yaml` and `sellbird.local.yaml`, `data/sellbird.db`, `SELLBIRD_*`
   settings and the Docker service all carry the new name. An existing clone
-  upgrades with `git pull && pip install -e .`. On first run Sellbird moves
+  upgrades with `git pull && pip install -e .`. On first run Orqad Reach moves
   `harvey.local.yaml` and `data/harvey.*` to the new names. It never
   overwrites, and waits while a Harvey process is still running.
   `HARVEY_*` settings still apply. `harvey` and `python -m harvey` keep
   working for now and say they moved. See "Upgrading from Harvey" in the
   README. After an upgrade moves files, the dashboard's Today screen says
-  "Harvey is now Sellbird" once, until you dismiss it.
+  "Harvey is now Orqad Reach" once, until you dismiss it.
 - **The agent no longer calls itself by the product's name.** The prompts
   described the model as Harvey ("like Harvey Specter"), and the default and
   trained sender was Harvey at harvey@your-domain. The default sender is now
   Alex. Messages saved before the rename still count as ours in reply
   history.
-- **Logo.** The dashboard shows the Sellbird swallow and favicon.
-- **License: AGPL-3.0.** From 0.4.0 Sellbird is licensed under the GNU
+- **Logo.** The dashboard shows the Orqad Reach swallow and favicon.
+- **License: AGPL-3.0.** From 0.4.0 Orqad Reach is licensed under the GNU
   Affero General Public License v3.0 only. Releases up to 0.3.x stay MIT, and
   that code keeps its MIT notice in `NOTICE`. New commits are signed off
   under the Developer Certificate of Origin (see `CONTRIBUTING.md`).
-- **A shorter README.** The front page covers what Sellbird does, the quick
+- **A shorter README.** The front page covers what Orqad Reach does, the quick
   start and upgrading from Harvey. The detailed sections moved unchanged into
   `docs/`, with a new dashboard recording and screenshots. Added
   `SECURITY.md`, `CODE_OF_CONDUCT.md`, `SUPPORT.md` and issue and pull

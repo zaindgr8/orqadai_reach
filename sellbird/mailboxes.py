@@ -41,7 +41,7 @@ from sellbird.integrations.mail_provider import MailIdentity, MailProvider, iden
 from sellbird.secrets import SecretStore, SecretStoreUnavailable
 from sellbird.state import StateManager, _new_id, _norm
 
-logger = logging.getLogger("sellbird.mailboxes")
+logger = logging.getLogger("orqad_reach.mailboxes")
 
 MAIN = ""                       # the main mailbox's id
 PROVIDERS = ("google", "microsoft", "smtp")
@@ -532,6 +532,12 @@ class Inboxes:
     # Unsent email is on an inbox other than the main one (say, one since
     # removed): it must still be routed, never sent from the main mailbox.
     routed_mail: bool = False
+    # Extra rows that are the main mailbox connected a second time: their
+    # email belongs to the main mailbox, whose sign-in is the one kept up.
+    same_as_main: frozenset[str] = frozenset()
+
+    def _canonical(self, mailbox_id: str) -> str:
+        return MAIN if mailbox_id in self.same_as_main else (mailbox_id or MAIN)
 
     @property
     def several(self) -> bool:
@@ -540,14 +546,24 @@ class Inboxes:
         return self.routed_mail or any(not i.main for i in self.inboxes.values())
 
     def get(self, mailbox_id: str) -> Inbox | None:
-        return self.inboxes.get(mailbox_id or MAIN)
+        return self.inboxes.get(self._canonical(mailbox_id))
 
     def sendable(self) -> list[Inbox]:
         return [i for i in self.inboxes.values() if i.connected and not i.paused_reason]
 
     def readers(self) -> list[Inbox]:
-        """Every inbox whose replies must be read before anything is sent."""
-        return [i for i in self.inboxes.values() if i.connected]
+        """Every inbox whose replies must be read before anything is sent.
+        One reader per address: the main mailbox duplicated as an extra
+        inbox row would otherwise be read twice, and the duplicate's
+        sign-in failing held all sending."""
+        seen, out = set(), []
+        for i in sorted(self.inboxes.values(), key=lambda x: not x.main):
+            key = (i.address or "").strip().lower()
+            if not i.connected or (key and key in seen):
+                continue
+            seen.add(key)
+            out.append(i)
+        return out
 
     def eligible(self, campaign_id: str) -> list[Inbox]:
         """Inboxes a new thread of this campaign may start on: sendable, and in
@@ -587,7 +603,7 @@ class Inboxes:
         An unsent first email moves only when its inbox can't be used, never
         for room. Once anything in a thread has gone out its inbox is fixed.
         """
-        mailbox_id = item.get("mailbox_id") or MAIN
+        mailbox_id = self._canonical(item.get("mailbox_id") or MAIN)
         campaign_id = item.get("campaign_id") or ""
         if item.get("kind") == "sequence":
             if int(item.get("step") or 1) <= 1 and not await self.store.thread_started(
@@ -604,6 +620,7 @@ class Inboxes:
                 mailbox_id = await self.store.thread_mailbox(campaign_id, item["prospect_id"])
         elif mailbox_id == MAIN and item.get("conversation_id"):
             mailbox_id = await self.store.conversation_mailbox(item["conversation_id"])
+        mailbox_id = self._canonical(mailbox_id)
         item["mailbox_id"] = mailbox_id
         inbox = self.get(mailbox_id)
         if inbox is None:
@@ -613,6 +630,24 @@ class Inboxes:
         if inbox.paused_reason:
             return Route("hold", mailbox_id, f"its inbox is paused: {inbox.paused_reason}")
         return Route("send", mailbox_id)
+
+
+# What the main mailbox's provider is called on an extra inbox's row.
+_ROW_PROVIDER = {"gmail": "google", "microsoft": "microsoft", "smtp": "smtp"}
+
+
+async def _same_as_main(store: MailboxStore, main_provider: MailProvider | None,
+                        address: str) -> frozenset[str]:
+    """Rows that are the main mailbox itself: the same address with the same
+    provider, connected once more (say, before it became the main mailbox).
+    Removed ones count too, so their threads go on from the same address.
+    Used as an inbox of its own, such a row sends with a second sign-in that
+    nothing reads with, so nobody notices when it expires."""
+    if main_provider is None or not address or not main_provider.is_configured():
+        return frozenset()
+    kind = _ROW_PROVIDER.get(getattr(main_provider, "name", ""))
+    return frozenset(r["id"] for r in await store.list_mailboxes(include_retired=True)
+                     if _norm(r["address"]) == _norm(address) and r["provider"] == kind)
 
 
 def _fingerprint(row: dict) -> tuple:
@@ -638,7 +673,8 @@ async def load_inboxes(state, config, env, main_provider: MailProvider | None, *
     today = now.astimezone().date()
     queued = await store.queued_first_emails()
     inboxes: dict[str, Inbox] = {}
-    rows = await store.list_mailboxes()
+    same = await _same_as_main(store, main_provider, identity_from_config(config).address)
+    rows = [r for r in await store.list_mailboxes() if r["id"] not in same]
     routed = await store.unsent_off_main()
     if main_provider is not None:
         persona = identity_from_config(config)
@@ -652,8 +688,9 @@ async def load_inboxes(state, config, env, main_provider: MailProvider | None, *
         inboxes[MAIN] = Inbox(
             id=MAIN, address=persona.address, name=persona.display_name,
             provider=main_provider, cap=cap,
-            sent_today=await store.sent_since(MAIN, since, kind="sequence"),
-            queued_first=queued.get(MAIN, 0))
+            sent_today=sum([await store.sent_since(m, since, kind="sequence")
+                            for m in (MAIN, *same)]),
+            queued_first=sum(queued.get(m, 0) for m in (MAIN, *same)))
     if cache is not None:
         for gone in set(cache) - {r["id"] for r in rows}:
             del cache[gone]
@@ -679,4 +716,6 @@ async def load_inboxes(state, config, env, main_provider: MailProvider | None, *
             queued_first=queued.get(row["id"], 0),
             paused_reason=row.get("paused_reason") or "")
     pools = await store.campaign_pools() if len(inboxes) > 1 else {}
-    return Inboxes(store=store, inboxes=inboxes, pools=pools, routed_mail=routed)
+    pools = {c: {MAIN if m in same else m for m in ids} for c, ids in pools.items()}
+    return Inboxes(store=store, inboxes=inboxes, pools=pools, routed_mail=routed,
+                   same_as_main=same)

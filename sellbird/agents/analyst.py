@@ -7,7 +7,7 @@ from pathlib import Path
 
 from sellbird.state import StateManager
 
-logger = logging.getLogger("sellbird.analyst")
+logger = logging.getLogger("orqad_reach.analyst")
 
 
 class Analyst:
@@ -82,7 +82,7 @@ class Analyst:
         """Derive actionable insights from the data.
 
         Every insight names the metric, the threshold it crossed, and the
-        specific file or config to change — so a human (or Sellbird itself)
+        specific file or config to change — so a human (or Orqad Reach itself)
         can act on it without further analysis.
         """
         insights = []

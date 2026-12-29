@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Users · Orqad AI Reach</title>
+<link rel="stylesheet" href="/static/app.css">
+<link rel="icon" href="/static/reach-mark.svg" type="image/svg+xml">
+</head>
+<body>
+<main style="max-width:860px;margin:0 auto;padding:32px 20px">
+  <p><a href="/">&larr; Back to Orqad Reach</a></p>
+  <h1 style="margin:14px 0 6px">Users</h1>
+  <p class="lede">Each person has their own workspace. Nobody sees another person's leads, emails or inbox.</p>
+  <section class="card" style="margin:22px 0;padding:20px">
+    <h2 style="margin:0 0 14px;font-size:18px">Create a user</h2>
+    <form id="create" autocomplete="off">
+      <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end">
+        <div style="flex:1;min-width:220px">
+          <label class="form-label" for="new-email">Their email</label>
+          <input type="email" class="form-input" id="new-email" placeholder="name@example.com" autocomplete="off" required>
+        </div>
+        <div style="flex:1;min-width:220px">
+          <label class="form-label" for="new-password">Their password</label>
+          <input type="text" class="form-input" id="new-password" minlength="8" maxlength="72" autocomplete="off" spellcheck="false" required>
+        </div>
+        <button class="btn btn-secondary" type="button" id="suggest">New suggestion</button>
+        <button class="btn btn-primary" type="submit">Create user</button>
+      </div>
+    </form>
+    <p class="lede" style="margin-top:12px">They can sign in at once, with an empty workspace of their own.</p>
+  </section>
+  <section class="card" id="made" style="margin:22px 0;padding:20px" hidden>
+    <h2 style="margin:0 0 6px;font-size:18px" id="made-title" tabindex="-1"></h2>
+    <p class="lede">Send them these details privately. The password isn't shown again.</p>
+    <pre id="details" style="white-space:pre-wrap;overflow-wrap:anywhere;margin:12px 0"></pre>
+    <button class="btn btn-primary btn-sm" type="button" id="copy">Copy details</button>
+  </section>
+  <p id="note" role="status" aria-live="polite"></p>
+  <section class="card" style="padding:8px 20px" id="list"></section>
+  <details style="margin:22px 0" id="invite-box">
+    <summary>Let someone choose their own password instead</summary>
+    <form id="invite" style="margin-top:12px">
+      <label class="form-label" for="invite-email">Their email</label>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <input type="email" class="form-input" id="invite-email" placeholder="name@example.com" style="flex:1;min-width:220px" required>
+        <button class="btn btn-secondary" type="submit">Allow sign-up</button>
+      </div>
+    </form>
+    <p id="how" style="margin-top:12px"></p>
+  </details>
+</main>
+<script src="/static/users.js"></script>
+</body>
+</html>

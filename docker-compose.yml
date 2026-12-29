@@ -12,7 +12,7 @@ services:
       # Mount the checkout directory, not individual config files: setup and
       # training atomically replace files and create sellbird.local.yaml.
       # Source, configuration, knowledge, and data therefore survive recreation.
-      # Sellbird reads .env itself; env_file would pin stale values at creation.
+      # Orqad Reach reads .env itself; env_file would pin stale values at creation.
       - type: bind
         source: .
         target: /app

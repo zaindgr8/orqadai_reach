@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in · Orqad AI Reach</title>
+<link rel="stylesheet" href="/static/app.css">
+<link rel="icon" href="/static/reach-mark.svg" type="image/svg+xml">
+</head>
+<body>
+<main class="lock-screen" style="display:flex">
+  <div class="lock-card">
+    <div class="lock-brand"><span class="lockup lg" role="img" aria-label="Orqad AI Reach"><img class="lockup-mark" src="/static/reach-mark.svg" alt=""><span class="lockup-text" aria-hidden="true"><span class="lockup-word">orqad<span class="lockup-ai">AI</span></span><span class="lockup-desc">AI Powered Outreach</span></span></span></div>
+    <h2 id="title">Sign in</h2>
+    <p class="lede" id="note" role="status" aria-live="polite"></p>
+    <form id="form">
+      <div class="form-group" id="email-row">
+        <label class="form-label" for="email">Email</label>
+        <input type="email" class="form-input" id="email" autocomplete="username" required>
+      </div>
+      <div class="form-group" id="password-row">
+        <label class="form-label" for="password">Password</label>
+        <input type="password" class="form-input" id="password" autocomplete="current-password" required>
+      </div>
+      <button class="btn btn-primary lock-submit" type="submit" id="submit">Sign in</button>
+    </form>
+    <p style="display:flex;justify-content:space-between;gap:12px;margin-top:18px">
+      <a href="#sign-up" id="link-a">Create an account</a>
+      <a href="#forgot" id="link-b">Forgot password?</a>
+    </p>
+  </div>
+</main>
+<script src="/static/account.js"></script>
+</body>
+</html>

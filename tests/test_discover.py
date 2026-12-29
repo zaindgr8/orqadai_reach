@@ -6,6 +6,7 @@ enforced before spending rather than after, that a re-run doesn't duplicate
 anyone, and that directories never make it in.
 """
 
+from urllib.parse import unquote_plus
 import asyncio
 import json
 import os
@@ -1030,8 +1031,8 @@ def test_the_mirrors_are_separate_instances():
 
 @pytest.mark.asyncio
 async def test_overpass_asks_for_a_budget_a_queued_mirror_can_meet(monkeypatch):
-    """A one-node query measured 38s of queueing on a loaded mirror, which the
-    module's 45s read budget cannot absorb once the query is a real one."""
+    """Each mirror gets a little longer than the time the query asks it for,
+    so a slow answer isn't cut off just before it arrives."""
     monkeypatch.setattr(D.OpenStreetMap, "BACKOFF", 0.0)
     seen = {}
 
@@ -1044,8 +1045,8 @@ async def test_overpass_asks_for_a_budget_a_queued_mirror_can_meet(monkeypatch):
     async with _client(handler) as client:
         await provider.fetch(client, {}, D.DiscoveryQuery(
             term="roofer", coordinate="39.7,-104.9,40"))
-    assert seen["read"] == D.OpenStreetMap.HTTP_TIMEOUT.read > D.TIMEOUT.read
-    assert f"[timeout:{D.OpenStreetMap.SERVER_TIMEOUT}]" in seen["body"],         "the server has to be told how long it may take, too"
+    assert seen["read"] == D.OpenStreetMap.HTTP_TIMEOUT.read > D.OpenStreetMap.SERVER_TIMEOUT
+    assert f"[timeout:{D.OpenStreetMap.SERVER_TIMEOUT}]" in unquote_plus(seen["body"]), "the server has to be told how long it may take, too"
 
 
 @pytest.mark.asyncio
@@ -1118,7 +1119,7 @@ async def test_geocode_is_cached_so_a_city_is_looked_up_once(state):
 
     def handler(request):
         calls["n"] += 1
-        assert "Sellbird" in request.headers["user-agent"]
+        assert "Orqad-Reach" in request.headers["user-agent"]
         return httpx.Response(200, json=[{"lat": "39.7392", "lon": "-104.9903"}])
 
     async with _geo_client(handler) as client:

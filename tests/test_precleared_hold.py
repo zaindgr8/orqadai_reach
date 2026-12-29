@@ -293,7 +293,7 @@ def test_cli_status_shows_the_hold(monkeypatch, tmp_path, capsys):
 
 @pytest.mark.asyncio
 async def test_since_restarts_after_a_stale_gap(state):
-    # A hold last seen days ago (Sellbird stopped, or the check was off) is
+    # A hold last seen days ago (Orqad Reach stopped, or the check was off) is
     # over: hitting the same kind again starts a new one, not "since" then.
     old = (datetime.now(timezone.utc) - timedelta(days=3)).replace(microsecond=0).isoformat()
     await state.set_setting(STATUS_KEY, json.dumps({
@@ -487,7 +487,8 @@ async def test_a_held_cycle_does_not_read_a_huge_page(state):
     await sender._drain_due()
 
     assert (await stored(state))["waiting"] == 2
-    assert max(limits) <= 24
+    from sellbird.agents.sender import MAX_SENDS_PER_CYCLE
+    assert max(limits) <= MAX_SENDS_PER_CYCLE * 3
 
 
 @pytest.mark.asyncio

@@ -1,6 +1,6 @@
 """Humanizer pass — rewrites drafts with the operator's installed Humanizer skill.
 
-Sellbird's brain calls run with no tools and no skills (see brain.py), so a
+Orqad Reach's brain calls run with no tools and no skills (see brain.py), so a
 Claude Code skill can't be invoked directly. Instead the skill's
 instructions are read from the operator's skills folder and sent as a
 second, editing-only call over drafts that are already written.
@@ -23,7 +23,7 @@ from pathlib import Path
 from sellbird.textio import read_user_text
 from sellbird.untrusted import UNTRUSTED_RULE, fence
 
-logger = logging.getLogger("sellbird.humanize")
+logger = logging.getLogger("orqad_reach.humanize")
 
 SKILL_PATH = Path(
     os.getenv(

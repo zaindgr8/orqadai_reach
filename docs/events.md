@@ -1,6 +1,6 @@
 # Events and webhooks
 
-Sellbird can tell another tool the moment something happens to a person. Four
+Orqad Reach can tell another tool the moment something happens to a person. Four
 events exist:
 
 | Event | When |
@@ -62,13 +62,13 @@ A `POST` with a JSON body:
 `starts_at`, which may be null) and `emails_cancelled`; `lead.created` adds
 `found_via`.
 
-Headers: `Sellbird-Event` (the type), `Sellbird-Delivery` (the event id, the
-same on every retry, so use it to ignore duplicates) and `Sellbird-Signature`.
+Headers: `Orqad-Reach-Event` (the type), `Orqad-Reach-Delivery` (the event id, the
+same on every retry, so use it to ignore duplicates) and `Orqad-Reach-Signature`.
 
 ## Check the signature
 
 ```
-Sellbird-Signature: t=1767225600,v1=5257a869e7ec...
+Orqad-Reach-Signature: t=1767225600,v1=5257a869e7ec...
 ```
 
 `v1` is the HMAC-SHA256, in hex, of the timestamp, a dot, and the raw request
@@ -77,7 +77,7 @@ refuse a timestamp more than five minutes old.
 
 ```python
 from sellbird.events import verify_signature
-ok = verify_signature(secret, raw_body_bytes, request.headers["Sellbird-Signature"])
+ok = verify_signature(secret, raw_body_bytes, request.headers["Orqad-Reach-Signature"])
 ```
 
 ## Delivery

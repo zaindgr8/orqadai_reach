@@ -26,6 +26,7 @@ Hardening notes:
 """
 
 import asyncio
+import base64
 import json
 import logging
 import random
@@ -53,12 +54,23 @@ from sellbird.public_http import public_http_client
 from sellbird.state import StateManager
 from sellbird.untrusted import UNTRUSTED_RULE, fence
 
-logger = logging.getLogger("sellbird.scout")
+logger = logging.getLogger("orqad_reach.scout")
+
+# Words a homepage of each trade uses; any other industry is matched by name.
+TRADE_WORDS = {
+    "hvac": ("hvac", "air conditioning", "heating", "furnace", "a/c repair"),
+    "plumbing": ("plumbing", "plumber", "drain cleaning", "water heater"),
+    "roofing": ("roofing", "roofer", "roof repair"),
+    "garage door": ("garage door",),
+    "dental": ("dental", "dentist", "orthodont"),
+    "med spa": ("med spa", "medspa", "medical spa", "botox"),
+    "cosmetic clinic": ("cosmetic", "aesthetic", "botox"),
+}
 
 # Max queries per cycle to avoid rate limits
-MAX_QUERIES_PER_CYCLE = 3
+MAX_QUERIES_PER_CYCLE = 12
 # Delay between search requests (seconds)
-SEARCH_DELAY = (2, 5)
+SEARCH_DELAY = (1, 2)
 
 # HTTP hardening knobs
 HTTP_TIMEOUT = 15.0
@@ -69,7 +81,7 @@ MAX_RESULTS_PER_QUERY = 20
 # Serper free accounts reject num > 10 with HTTP 400
 # "Query pattern not allowed for free accounts" (verified 2026-10-26).
 SERPER_MAX_NUM = 10
-MAX_COMPANIES_PER_CYCLE = 10
+MAX_COMPANIES_PER_CYCLE = 40
 
 # Reading a company's site: the homepage, then up to five pages its own menu
 # links to (team, meet-the-doctors, about, contact...), never more than six
@@ -81,7 +93,7 @@ MAX_SITE_PAGES = 6
 MAX_SITE_FETCHES = 10
 FALLBACK_SITE_PATHS = ("/about", "/about-us", "/team", "/our-team", "/contact", "/contact-us")
 # Named decision makers taken from one company per visit, likeliest first.
-MAX_CONTACTS_PER_COMPANY = 2
+MAX_CONTACTS_PER_COMPANY = 3
 # With no evidence of a company's email format, guess first@ only when
 # something independent of its website says it is small: the ICP's company
 # size, the company's own size on file, or a local-business listing as its
@@ -93,18 +105,18 @@ LOCAL_BUSINESS_SOURCES = ("discover:osm", "discover:dataforseo_listings")
 # Company-inbox fallback: pages that publish a general address, and the
 # only mailboxes it will use, most likely read by the owner first. An
 # allowlist, not a blocklist: a personal address (jane.doe@) on a contact
-# page is a person Sellbird chose not to target, never "the team".
+# page is a person Orqad Reach chose not to target, never "the team".
 INBOX_PAGES = ("/contact", "/contact-us")
 INBOX_PREFERRED = ("owner", "office", "info", "contact", "contactus", "hello",
                    "team", "service", "sales", "estimates", "quotes",
                    "inquiries", "enquiries", "admin", "support")
-MAX_PROSPECTS_PER_CYCLE = 25
+MAX_PROSPECTS_PER_CYCLE = 40
 
 # Hunter domain-searches per heartbeat. The monthly budget itself is shared
 # with email-pattern lookups and set by HUNTER_MONTHLY_SEARCHES (see
 # integrations/email_finder.py); this just paces it, since a heartbeat every
 # 15 minutes would spend a free-tier month in a few hours otherwise.
-HUNTER_DOMAINS_PER_CYCLE = 1
+HUNTER_DOMAINS_PER_CYCLE = 10
 
 # Rotate a small pool of realistic desktop user-agents. Scrapers that always
 # send one UA are trivially fingerprinted and blocked.
@@ -172,6 +184,9 @@ class Scout:
 
         # Each strategy is isolated so one failing does not abort the cycle.
         strategies = []
+        # People already found whose address couldn't be checked (no verifier
+        # credits that day) come before spending credits on new ones.
+        strategies.append(("recheck", self._recheck_guesses))
         # Hunter first, if configured: real named people with a real
         # verification verdict beats a scrape guess, but the free tier's
         # monthly budget (HUNTER_MONTHLY_SEARCHES, 25 by default) is small —
@@ -189,18 +204,23 @@ class Scout:
         # strategy self-skips when python-jobspy isn't installed.
         strategies.append(("hiring_boards", self._prospect_via_hiring_boards))
         # Web search for LinkedIn profiles yields names without a company or
-        # email, which Sellbird can't verify; it rides the same switch as the
+        # email, which Orqad Reach can't verify; it rides the same switch as the
         # LinkedIn channel (and its login) so it is off unless LinkedIn
         # prospecting is wanted, and doesn't spend the cycle's query budget.
         if self.config.channels.linkedin.enabled and self.env.linkedin_email:
             strategies.append(("profile_search", self._prospect_via_profile_search))
         strategies.append(("company_discovery", self._prospect_via_company_discovery))
 
+        funnel = {}
         for name, strategy in strategies:
             try:
-                prospects_found += await strategy()
+                got = await strategy()
             except Exception as e:
                 logger.warning(f"Scout: strategy '{name}' failed: {e}")
+                got = 0
+            funnel[name] = got
+            prospects_found += got
+        logger.info(f"Scout: conversion funnel prospects by strategy: {funnel}")
 
         await self.state.log_action(
             action_type="prospect",
@@ -296,7 +316,7 @@ class Scout:
     def _looks_blocked(text: str, status: int = 200) -> bool:
         """A challenge or block page — not a real page that happens to load
         reCAPTCHA for its contact form (which used to read as "blocked" and
-        cost Sellbird the whole site)."""
+        cost Orqad Reach the whole site)."""
         return looks_like_challenge(text, status)
 
     @staticmethod
@@ -411,18 +431,28 @@ class Scout:
             backends.append(lambda: self._search_serper(query, serper_key))
         if tinyfish_key:
             backends.append(lambda: self._search_tinyfish(query, tinyfish_key))
+        # Bing first among free backends: DuckDuckGo HTML/Lite return 0
+        # results from this network (verified 16 Dec 2026 logs), Bing
+        # returns 10/query. Trying dead backends first wasted ~2 requests
+        # and several seconds on every query.
         backends.extend([
-            lambda: self._search_duckduckgo(query),
-            lambda: self._search_bing(query),
-            lambda: self._search_google(query),
+            ("bing", lambda: self._search_bing(query)),
+            ("duckduckgo", lambda: self._search_duckduckgo(query)),
+            ("duckduckgo_lite", lambda: self._search_duckduckgo_lite(query)),
+            ("google", lambda: self._search_google(query)),
         ])
+        backends = [(name, fn) if isinstance(name, str) else ("api", name)
+                    for name, fn in [(b if isinstance(b, tuple) else ("api", b))
+                                     for b in backends]]
 
-        for backend in backends:
+        for name, backend in backends:
             try:
                 results = await backend()
             except Exception as e:
-                logger.debug(f"Search backend raised: {e}")
+                logger.warning(f"Scout: search backend {name} raised: {e}")
                 results = []
+            logger.info(
+                f"Scout: search [{name}] {len(results)} result(s) for: {query[:80]}")
             if results:
                 return self._dedupe_results(results)
 
@@ -535,6 +565,56 @@ class Scout:
             logger.debug(f"DuckDuckGo returned {len(results)} results")
         return results[:MAX_RESULTS_PER_QUERY]
 
+    async def _search_duckduckgo_lite(self, query: str) -> list[tuple[str, str]]:
+        """DuckDuckGo Lite — plainer endpoint, often answers when the
+        html.duckduckgo.com page serves a challenge/empty shell."""
+        url = f"https://lite.duckduckgo.com/lite/?q={quote_plus(query)}"
+        resp = await self._fetch(url)
+        if resp is None:
+            return []
+        soup = self._safe_soup(resp.text)
+        if soup is None:
+            return []
+        results = []
+        for link in soup.select("a.result-link, a[href*='uddg=']"):
+            href = self._attr_str(link.get("href"))
+            if "uddg=" in href:
+                try:
+                    params = parse_qs(urlparse(href).query)
+                    real = params.get("uddg", [])
+                    if real:
+                        href = real[0]
+                except Exception:
+                    pass
+            if href.startswith("http"):
+                results.append((href, link.get_text().strip()))
+        return results[:MAX_RESULTS_PER_QUERY]
+
+    @staticmethod
+    def _unwrap_bing_url(href: str) -> str:
+        """Decode Bing's redirect wrapper to the real result URL.
+
+        Bing serves result links as bing.com/ck/a?...&u=a1<base64url>
+        where the u value is "a1" + base64url(real URL), padding
+        stripped. Without unwrapping, domain extraction yields
+        bing.com for every result and the noise filter rejects all
+        of them — 10 results per query, 0 companies gathered.
+        """
+        try:
+            parsed = urlparse(href)
+            if "bing.com" not in (parsed.netloc or ""):
+                return href
+            u = parse_qs(parsed.query).get("u", [""])[0]
+            if u.startswith("a1"):
+                u = u[2:]
+            if not u:
+                return href
+            u += "=" * (-len(u) % 4)
+            real = base64.urlsafe_b64decode(u).decode("utf-8", "ignore")
+            return real if real.startswith("http") else href
+        except Exception:
+            return href
+
     async def _search_bing(self, query: str) -> list[tuple[str, str]]:
         """Search via Bing HTML scraping — less aggressive than Google."""
         url = f"https://www.bing.com/search?q={quote_plus(query)}&count={MAX_RESULTS_PER_QUERY}"
@@ -552,7 +632,16 @@ class Scout:
             snippet_el = item.select_one(".b_caption p")
             if not (link and link.get("href")):
                 continue
-            href = self._attr_str(link.get("href"))
+            href = self._unwrap_bing_url(self._attr_str(link.get("href")))
+            if not href.startswith("http"):
+                # Fallback: the attribution line shows the real domain
+                # (e.g. "www.example-law.com › team") even when the
+                # redirect wrapper cannot be decoded.
+                cite = item.select_one("cite, .b_attribution")
+                if cite:
+                    shown = cite.get_text().strip().split()[0].strip("/")
+                    if "." in shown:
+                        href = f"https://{shown}"
             snippet = snippet_el.get_text().strip() if snippet_el else ""
             if href.startswith("http"):
                 results.append((href, snippet))
@@ -588,6 +677,21 @@ class Scout:
             logger.debug(f"Google returned {len(results)} results")
         return results[:MAX_RESULTS_PER_QUERY]
 
+    async def _recheck_guesses(self) -> int:
+        """Ask the verifiers again about addresses left as a guess. Returns
+        how many can now be written to."""
+        email = getattr(getattr(self.config, "channels", None), "email", None)
+        rows = await self.state.guesses_to_recheck(
+            self.config.icp.industries, getattr(email, "min_write_score", 0) or 0)
+        settled = 0
+        for row in rows:
+            status = await verify_published_address(row["email"], self.env)
+            await self.state.update_prospect_email(row["id"], row["email"], status)
+            settled += status in ("verified", "risky")
+        if rows:
+            logger.info(f"Scout: re-checked {len(rows)} guessed address(es), {settled} deliverable.")
+        return settled
+
     # ── Strategy -1: Hunter named contacts (quota-gated) ──
 
     _HUNTER_STATUS_MAP = {
@@ -618,7 +722,8 @@ class Scout:
 
         batch_size = min(remaining, HUNTER_DOMAINS_PER_CYCLE)
         try:
-            companies = await self.state.companies_needing_prospects(limit=batch_size)
+            companies = await self.state.companies_needing_prospects(
+                limit=batch_size, industries=self.config.icp.industries)
         except Exception as e:
             logger.debug(f"companies_needing_prospects failed: {e}")
             return 0
@@ -677,6 +782,8 @@ class Scout:
                 if await self._is_duplicate_prospect(prospect):
                     continue
 
+                # Unscored people read as 0, which min_write_score holds back.
+                prospect.score = self._heuristic_score(prospect)
                 await self.state.add_prospect(prospect)
                 self._remember_prospect(prospect)
                 count += 1
@@ -707,7 +814,7 @@ class Scout:
 
         try:
             companies = await self.state.companies_needing_prospects(
-                limit=MAX_COMPANIES_PER_CYCLE
+                limit=MAX_COMPANIES_PER_CYCLE, industries=self.config.icp.industries
             )
         except Exception as e:
             logger.debug(f"companies_needing_prospects failed: {e}")
@@ -718,41 +825,55 @@ class Scout:
 
         logger.info(f"Scout: Backfilling contacts for {len(companies)} known companies...")
 
-        count = 0
-        for company in companies:
+        # Research companies in parallel (bounded): sequential site reads
+        # (up to 6 pages / 10 fetches each) made one cycle take minutes and
+        # starved every later stage. DB writes stay sequential below.
+        sem = asyncio.Semaphore(6)
+
+        async def _backfill_one(company):
             domain = (company.get("domain") or "").strip()
-            if not domain:
-                continue
-
-            if await self._skip_listed_company(company, domain):
-                continue
-
-            contacts = await self._contacts_from_company(
-                company_id=company["id"],
-                domain=domain,
-                company_name=company.get("name") or self._domain_to_name(domain),
-                industry=company.get("industry") or default_industry,
-                source="known_company_backfill",
-            )
-
-            # Mark it checked regardless of outcome, so a company with no
+            if not domain or await self._skip_listed_company(company, domain):
+                return []
+            async with sem:
+                try:
+                    contacts = await asyncio.wait_for(
+                        self._contacts_from_company(
+                            company_id=company["id"],
+                            domain=domain,
+                            company_name=company.get("name") or self._domain_to_name(domain),
+                            industry=company.get("industry") or default_industry,
+                            source="known_company_backfill",
+                        ), timeout=90)
+                except Exception as e:
+                    logger.warning(f"Scout: backfill failed for {domain}: {e}")
+                    contacts = []
+            # Mark checked regardless of outcome, so a company with no
             # scrapable team page rotates out instead of being retried
             # every cycle forever.
             try:
                 await self.state.mark_prospects_checked(company["id"])
             except Exception as e:
                 logger.debug(f"mark_prospects_checked failed for {domain}: {e}")
+            return contacts
 
-            for prospect in contacts:
-                await self.state.add_prospect(prospect)
-                count += 1
-                logger.info(
-                    f"Scout: Added {prospect.full_name()} ({prospect.title}) "
-                    f"at {prospect.company} [backfill]"
-                )
-                if count >= MAX_PROSPECTS_PER_CYCLE:
-                    return count
-
+        results = await asyncio.gather(
+            *[_backfill_one(c) for c in companies], return_exceptions=True)
+        found = [p for contacts in results
+                 if contacts and not isinstance(contacts, Exception)
+                 for p in contacts]
+        count = 0
+        for prospect in await self._score_contacts(found):
+            await self.state.add_prospect(prospect)
+            count += 1
+            logger.info(
+                f"Scout: Added {prospect.full_name()} ({prospect.title}) "
+                f"at {prospect.company} [backfill, score: {prospect.score}]"
+            )
+            if count >= MAX_PROSPECTS_PER_CYCLE:
+                return count
+        logger.info(
+            f"Scout: backfill researched {len(companies)} companies -> "
+            f"{count} prospects")
         return count
 
     # ── Strategy 1: LinkedIn ──
@@ -926,7 +1047,16 @@ class Scout:
         try:
             companies.extend(await self._find_companies_via_directories())
         except Exception as e:
-            logger.debug(f"Directory discovery failed: {e}")
+            logger.warning(f"Scout: directory discovery failed: {e}")
+        # Free, keyless OpenStreetMap/Overpass source already in the
+        # codebase (collectors.discover) but Scout never used it, so a
+        # blocked search scrape meant zero companies forever. One rotating
+        # metro+trade query per cycle refills the pipeline without a key.
+        try:
+            await self._find_companies_via_osm()
+        except Exception as e:
+            logger.warning(f"Scout: OSM discovery failed: {e}")
+        logger.info(f"Scout: discovery gathered {len(companies)} raw companies.")
 
         if not companies:
             logger.info("Scout: No new companies found this cycle.")
@@ -953,39 +1083,57 @@ class Scout:
             self.config.icp.industries[0] if self.config.icp.industries else ""
         )
 
-        all_contacts = []
-        for company in companies:
+        # Research kept companies in parallel (bounded, per-company
+        # timeout): sequential site reads were the conversion bottleneck —
+        # 25 companies x up to 10 fetches each ate the whole cycle.
+        sem = asyncio.Semaphore(6)
+
+        async def _discover_one(company):
             domain = company["domain"]
-            company_id = await self._ensure_company(
-                name=company.get("name") or self._domain_to_name(domain),
-                domain=domain,
-                website=company.get("website", f"https://{domain}"),
-                description=company.get("description", ""),
-                industry=company.get("industry", default_industry),
-                source=company.get("source", "web_search"),
-                source_url=company.get("source_url", ""),
-            )
-
-            # Buying signals: what they run, and whether they're hiring for
-            # roles that suggest they're in-market. Signals are gold for
-            # personalization — reference something true and current.
-            signal_note = ""
-            try:
-                signal_note = await self._enrich_company_signals(
-                    company_id, domain, homepage_html=company.get("_homepage_html", "")
+            async with sem:
+                company_id = await self._ensure_company(
+                    name=company.get("name") or self._domain_to_name(domain),
+                    domain=domain,
+                    website=company.get("website", f"https://{domain}"),
+                    description=company.get("description", ""),
+                    industry=company.get("industry", default_industry),
+                    source=company.get("source", "web_search"),
+                    source_url=company.get("source_url", ""),
                 )
-            except Exception as e:
-                logger.debug(f"Signal enrichment failed for {domain}: {e}")
+                signal_note = ""
+                try:
+                    signal_note = await self._enrich_company_signals(
+                        company_id, domain,
+                        homepage_html=company.get("_homepage_html", ""))
+                except Exception as e:
+                    logger.debug(f"Signal enrichment failed for {domain}: {e}")
+                try:
+                    return await asyncio.wait_for(
+                        self._contacts_from_company(
+                            company_id=company_id,
+                            domain=domain,
+                            company_name=company.get("name") or self._domain_to_name(domain),
+                            industry=company.get("industry", default_industry),
+                            signal_note=signal_note,
+                            source="company_website",
+                        ), timeout=90)
+                except Exception as e:
+                    logger.warning(f"Scout: contact research failed for {domain}: {e}")
+                    return []
 
-            contacts = await self._contacts_from_company(
-                company_id=company_id,
-                domain=domain,
-                company_name=company.get("name") or self._domain_to_name(domain),
-                industry=company.get("industry", default_industry),
-                signal_note=signal_note,
-                source="company_website",
-            )
+        results = await asyncio.gather(
+            *[_discover_one(c) for c in companies], return_exceptions=True)
+        all_contacts = []
+        for contacts in results:
+            if isinstance(contacts, Exception) or not contacts:
+                continue
             all_contacts.extend(contacts)
+        writable = sum(1 for c in all_contacts
+                       if c.email_status in ("verified", "risky"))
+        logger.info(
+            f"Scout: discovery conversion: {len(companies)} companies kept -> "
+            f"{len(all_contacts)} contacts -> {writable} writable "
+            f"(verified/risky)")
 
         if not all_contacts:
             logger.info("Scout: No ICP-matching contacts found on team pages.")
@@ -1010,35 +1158,156 @@ class Scout:
     async def _find_companies_via_search(self) -> list[dict]:
         """Find ICP-matching companies via web search."""
         companies = []
+        stats = {"results": 0, "no_domain": 0, "noise": 0, "quality": 0,
+                 "seen": 0, "known": 0, "kept": 0}
+        examples = []
 
-        for query in self._build_company_search_queries():
+        for query, industry in self._build_company_search_queries():
             if self._queries_this_cycle >= MAX_QUERIES_PER_CYCLE:
+                break
+            if len(companies) >= 15:
                 break
 
             results = await self._web_search(query)
 
             for url, snippet in results:
-                domain = self._extract_domain(url)
-                if not self._is_candidate_domain(domain):
+                stats["results"] += 1
+                domain = self._root_domain(self._extract_domain(url))
+                if not domain:
+                    stats["no_domain"] += 1
+                    if len(examples) < 5:
+                        examples.append(f"no-domain:{url[:60]}")
+                    continue
+                if self._is_noise_domain(domain):
+                    stats["noise"] += 1
+                    if len(examples) < 8:
+                        examples.append(f"noise:{domain}")
+                    continue
+                reason = self._quality_reject_reason(domain)
+                if reason:
+                    stats["quality"] += 1
+                    if len(examples) < 8:
+                        examples.append(f"quality:{domain}({reason})")
+                    continue
+                if domain in self._seen_domains:
+                    stats["seen"] += 1
                     continue
                 if await self.state.company_exists(domain):
+                    stats["known"] += 1
                     self._seen_domains.add(domain)
                     continue
-
+                stats["kept"] += 1
                 self._seen_domains.add(domain)
+                companies.append({"domain": domain, "source_url": url,
+                                  "industry": industry})
+                if len(companies) >= 15:
+                    break
 
-                info = await self._scrape_company_info(domain)
-                info["domain"] = domain
-                info["source"] = "web_search"
-                info["source_url"] = url
-                if not info.get("name"):
-                    info["name"] = self._domain_to_name(domain)
+        logger.info(
+            f"Scout: search discovery {stats} examples={examples}")
 
-                companies.append(info)
-                if len(companies) >= 5:
-                    return companies
+        # Homepage info in parallel; sequential scrapes ate the cycle.
+        sem = asyncio.Semaphore(6)
 
-        return companies
+        async def _info(c):
+            async with sem:
+                info = await self._scrape_company_info(c["domain"])
+            info["domain"] = c["domain"]
+            info["source"] = "web_search"
+            info["source_url"] = c["source_url"]
+            info["industry"] = c["industry"]
+            if not info.get("name"):
+                info["name"] = self._domain_to_name(c["domain"])
+            return info
+
+        if companies:
+            companies = list(await asyncio.gather(
+                *[_info(c) for c in companies]))
+        kept = [c for c in companies if self._homepage_fits(
+            c.get("_homepage_html", ""), c["industry"])]
+        if len(kept) < len(companies):
+            logger.info(f"Scout: dropped {len(companies) - len(kept)} search result(s) "
+                        "whose homepage isn't a target business in a target area.")
+        return kept
+
+    def _homepage_fits(self, html: str, industry: str) -> bool:
+        """Does this homepage read as the trade searched for, in a target area?
+
+        A search engine can answer with anything (one ignored the city and
+        returned dictionaries and PDF tools), so its word is never enough. An
+        unreadable homepage doesn't fit: nothing vouches for it.
+        """
+        soup = self._safe_soup(html) if html else None
+        if soup is None:
+            return False
+        for tag in soup(["script", "style", "noscript"]):
+            tag.decompose()
+        meta = soup.find("meta", attrs={"name": "description"})
+        text = " ".join([soup.get_text(" "),
+                         self._attr_str(meta.get("content")) if meta else ""])
+        low = text.lower()
+        words = TRADE_WORDS.get(industry.lower(), (industry.lower(),))
+        if industry and not any(w in low for w in words):
+            return False
+        areas = [g for g in self.config.icp.geography if "," in g]
+        if not areas:
+            return True
+        for area in areas:
+            city, state = (x.strip() for x in area.split(",", 1))
+            if re.search(rf"\b{re.escape(city.lower())}\b", low):
+                return True
+            if re.search(rf"\b{re.escape(state)}\b", text):
+                return True
+        return False
+
+    async def _find_companies_via_osm(self) -> int:
+        """Save OpenStreetMap businesses for the ICP's own trades and cities.
+
+        One trade and city per cycle, each asked at most once a day: the map
+        barely changes, and Overpass is a shared volunteer service. Cities
+        need an ``icp.geo_coordinates`` entry. Every business is saved here,
+        and the known-companies pass finds the people. Returns how many.
+        """
+        from sellbird.collectors.discover import DiscoveryQuery, OpenStreetMap
+
+        provider = OpenStreetMap()
+        coordinates = getattr(self.config.icp, "geo_coordinates", None) or {}
+        today = datetime.now(timezone.utc).date().isoformat()
+        for industry in self.config.icp.industries:
+            if not provider._tags(industry):
+                continue
+            for city, coordinate in coordinates.items():
+                key = f"osm_checked:{industry.lower()}|{city.lower()}"
+                if await self.state.get_setting(key) != today:
+                    break
+            else:
+                continue
+            break
+        else:
+            return 0
+        # Marked first, so a throttled server isn't asked again every cycle.
+        await self.state.set_setting(key, today)
+        logger.info(f"Scout: OpenStreetMap discovery '{industry}' near {city}...")
+        async with httpx.AsyncClient(follow_redirects=True) as client:
+            businesses = await provider.fetch(client, {}, DiscoveryQuery(
+                term=industry, location=city, coordinate=coordinate, limit=200))
+        saved = 0
+        for biz in businesses:
+            domain = self._root_domain(biz.domain or "")
+            if not self._is_candidate_domain(domain):
+                continue
+            self._seen_domains.add(domain)
+            if (self._do_not_contact_entry(domain)
+                    or await self.state.company_exists(domain)):
+                continue
+            await self._ensure_company(
+                name=biz.name or self._domain_to_name(domain), domain=domain,
+                website=biz.website or f"https://{domain}", industry=industry,
+                source="discover:osm", source_url=biz.source_url)
+            saved += 1
+        logger.info(f"Scout: OpenStreetMap returned {len(businesses)} businesses, "
+                    f"{saved} new with a website.")
+        return saved
 
     async def _find_companies_via_directories(self) -> list[dict]:
         """Scrape industry directory sites for company names and domains.
@@ -1052,13 +1321,18 @@ class Scout:
         if not industries:
             return []
 
-        directory_queries = []
-        for industry in industries[:2]:
-            directory_queries.extend([
-                f'site:g2.com/categories "{industry}"',
-                f'site:clutch.co "{industry}" companies',
-                f'"{industry}" company directory list',
-            ])
+        # Directory mining was a junk injector: the fixed
+        # site:g2.com/categories "Dental" query ran every cycle and
+        # snippet-domain extraction harvested translation tools and
+        # disease foundations. Run one rotating local directory query
+        # only every ~6th cycle, and never mine snippet domains.
+        seed = int(datetime.now(timezone.utc).timestamp() // 300)
+        if seed % 6 != 0:
+            return []
+        industry = industries[seed % len(industries)]
+        directory_queries = [
+            f'{industry} companies {random.choice(self.config.icp.geography or [""])}'.strip(),
+        ]
 
         for query in directory_queries:
             if self._queries_this_cycle >= MAX_QUERIES_PER_CYCLE:
@@ -1067,35 +1341,23 @@ class Scout:
             results = await self._web_search(query)
 
             for url, snippet in results:
-                for domain in self._extract_company_domains_from_snippet(snippet, url):
-                    if not self._is_candidate_domain(domain):
-                        continue
-                    if await self.state.company_exists(domain):
-                        self._seen_domains.add(domain)
-                        continue
-
-                    self._seen_domains.add(domain)
-                    info = await self._scrape_company_info(domain)
-                    info["domain"] = domain
-                    info["source"] = "directory"
-                    info["source_url"] = url
-                    if not info.get("name"):
-                        info["name"] = self._domain_to_name(domain)
-
-                    companies.append(info)
-                    if len(companies) >= 5:
-                        return companies
-
-                # Also scrape the directory page itself for company links.
+                # Scrape the directory page itself for company links.
+                # (Snippet-domain mining removed: it harvested any domain
+                # mentioned in a snippet, mostly off-ICP junk.)
                 if len(companies) < 5:
                     for pc in await self._scrape_directory_page(url):
-                        pd = pc.get("domain", "")
+                        pd = self._root_domain(pc.get("domain", ""))
+                        pc["domain"] = pd
                         if not self._is_candidate_domain(pd):
                             continue
                         if await self.state.company_exists(pd):
                             self._seen_domains.add(pd)
                             continue
                         self._seen_domains.add(pd)
+                        page = await self._scrape_company_info(pd)
+                        if not self._homepage_fits(page.get("_homepage_html", ""), industry):
+                            continue
+                        pc["industry"] = industry
                         companies.append(pc)
                         if len(companies) >= 5:
                             return companies
@@ -1103,14 +1365,62 @@ class Scout:
         return companies
 
     def _is_candidate_domain(self, domain: str) -> bool:
-        """A domain worth pursuing: real, unseen, not noise."""
+        """A domain worth pursuing: real, unseen, not noise, on-ICP."""
         if not domain or len(domain) < 4:
             return False
         if domain in self._seen_domains:
             return False
         if self._is_noise_domain(domain):
             return False
+        if self._quality_reject_reason(domain):
+            return False
         return True
+
+    @staticmethod
+    def _root_domain(domain: str) -> str:
+        """Registrable domain: admin.trustindex.io -> trustindex.io,
+        smileclub.dentalnation.com -> dentalnation.com."""
+        domain = (domain or "").lower().strip().removeprefix("www.")
+        parts = [p for p in domain.split(".") if p]
+        if len(parts) <= 2:
+            return domain
+        if parts[-2] in ("co", "com", "org", "net", "ac", "gov") and len(parts[-1]) == 2:
+            return ".".join(parts[-3:])
+        return ".".join(parts[-2:])
+
+    def _quality_reject_reason(self, domain: str) -> str:
+        """Why this domain is off-ICP junk, or "" if it passes.
+
+        ICP is commercial US SMBs. Government/education, non-US ccTLDs,
+        foundations/nonprofits, translation/typing tools and directories
+        burned research cycles and produced verified-but-useless contacts
+        (parkinson.org, dentaldate.ru, easyhindityping.com...).
+        """
+        domain = self._root_domain(domain)
+        if not domain or "." not in domain:
+            return "no-domain"
+        label, _, tld = domain.rpartition(".")
+        if tld in ("gov", "edu", "mil", "int"):
+            return f"tld-{tld}"
+        if len(tld) == 2 and tld not in ("us", "co", "io", "ai", "me", "tv"):
+            return f"ccTLD-{tld}"
+        junk_words = (
+            "translate", "translation", "typing", "hindi", "foundation", "charity",
+            "nonprofit", "university", "college", "hospital", "parkinson",
+            "alzheimer", "trustindex", "directory", "directories",
+        )
+        for word in junk_words:
+            if word in label:
+                return f"junk-{word}"
+        if tld == "org":
+            trade_words = (
+                "dental", "dentist", "medspa", "cosmetic", "aesthetic",
+                "plumb", "roof", "hvac", "heating", "cooling", "garage",
+                "contractor", "homeservices",
+            )
+            if not any(w in label for w in trade_words):
+                return "org-nonprofit"
+        return ""
 
     async def _scrape_directory_page(self, url: str) -> list[dict]:
         """Scrape a directory/list page for company links."""
@@ -1175,38 +1485,24 @@ class Scout:
         seen = set()
         return [d for d in domains if not (d in seen or seen.add(d))][:5]
 
-    def _build_company_search_queries(self) -> list[str]:
-        """Build search queries to find ICP-matching companies."""
-        queries = []
-        industries = self.config.icp.industries or [""]
-        geos = self.config.icp.geography or [""]
-        size = self.config.icp.company_size or ""
+    def _build_company_search_queries(self) -> list[tuple[str, str]]:
+        """(query, industry) pairs from the ICP, rotating trade and city.
 
-        for industry in industries[:2]:
-            geo = geos[0] if geos else ""
-
-            parts = []
-            if industry:
-                parts.append(f'"{industry}"')
-            if geo:
-                parts.append(f'"{geo}"')
-            if size:
-                parts.append(f'"{size}"')
-            parts.append("company")
-            queries.append(" ".join(parts))
-
-            if geo and industry:
-                queries.append(f'top "{industry}" companies {geo}')
-
-        # Drop empties / dupes, cap to budget.
-        seen = set()
+        Short and plain: a long tail of excluded words helps no engine.
+        """
+        pairs = [(i, g) for g in (self.config.icp.geography or [""])
+                 for i in self.config.icp.industries]
+        if not pairs:
+            return []
+        seed = int(datetime.now(timezone.utc).timestamp() // 300) % len(pairs)
+        shapes = ("{} company {}", "{} contractor {} family owned", "best {} {}")
         out = []
-        for q in queries:
-            q = q.strip()
-            if q and q != "company" and q not in seen:
-                seen.add(q)
-                out.append(q)
-        return out[:3]
+        for n in range(max(len(pairs), len(shapes))):
+            industry, place = pairs[(seed + n) % len(pairs)]
+            query = shapes[n % len(shapes)].format(industry, place).strip()
+            if (query, industry) not in out:
+                out.append((query, industry))
+        return out[:MAX_QUERIES_PER_CYCLE]
 
     async def _resolve_email(
         self, first_name: str, last_name: str, domain: str
@@ -1311,9 +1607,23 @@ Respond ONLY with the JSON array."""
         else:
             logger.warning("Scout: Claude scoring failed, using heuristic scores.")
 
-        contacts = [c for c in contacts if c.score >= 30]
-        contacts.sort(key=lambda c: c.score, reverse=True)
-        return contacts
+        # A verified/risky address at a kept company is sendable
+        # inventory; Claude scoring it <30 must not silently discard
+        # it — that ate most found contacts.
+        kept = []
+        for c in contacts:
+            if c.email_status in ("verified", "risky"):
+                c.score = max(c.score, 45)
+                kept.append(c)
+            elif c.score >= 30:
+                kept.append(c)
+            else:
+                logger.info(
+                    f"Scout: gated {c.email or c.full_name()} at "
+                    f"{c.company} (score {c.score}, status "
+                    f"{c.email_status or 'none'})")
+        kept.sort(key=lambda c: c.score, reverse=True)
+        return kept
 
     def _heuristic_score(self, contact: Prospect) -> int:
         """Deterministic ICP fit score used as a fallback / baseline."""
@@ -1695,16 +2005,22 @@ Respond ONLY with the JSON array."""
             )
 
             if not prospect.is_valid():
+                logger.info(
+                    f"Scout: contact gated invalid {email or '(no email)'} "
+                    f"at {domain} (status {email_status})")
                 continue
             if await self._is_duplicate_prospect(prospect):
+                logger.info(f"Scout: contact duplicate {email} at {domain}")
                 continue
 
             self._remember_prospect(prospect)
             contacts.append(prospect)
+            logger.info(
+                f"Scout: contact created {email} [{email_status}] at {domain}")
             if owner:
                 await self._observe_likely_owner(company_id, member)
 
-        # The inbox is the fallback for a company Sellbird can't otherwise
+        # The inbox is the fallback for a company Orqad Reach can't otherwise
         # reach: nobody named on its site, or a named owner whose address is
         # only a guess (never sent). A named person found here who is
         # already a prospect (a revisit), or anyone already on file from
@@ -1785,7 +2101,12 @@ Respond ONLY with the JSON array."""
             source_url=f"https://{domain}",
             personalization_notes=signal_note,
         )
-        if not prospect.is_valid() or await self._is_duplicate_prospect(prospect):
+        if not prospect.is_valid():
+            logger.info(
+                f"Scout: inbox gated invalid {email} at {domain} (status {status})")
+            return None
+        if await self._is_duplicate_prospect(prospect):
+            logger.info(f"Scout: inbox duplicate {email} at {domain}")
             return None
         self._remember_prospect(prospect)
         logger.info(f"Scout: No named owner at {domain}; using its published inbox {email} [{status}]")
@@ -2130,7 +2451,14 @@ Respond ONLY with the JSON array."""
             "github.com", "stackoverflow.com", "gitlab.com",
             "medium.com", "substack.com", "wordpress.com", "blogspot.com",
             "amazon.com", "apple.com", "microsoft.com", "adobe.com",
-            "g2.com", "capterra.com", "clutch.co",
+            "g2.com", "capterra.com", "clutch.co", "g.page",
+            "trustindex.io", "angi.com", "thumbtack.com", "houzz.com",
+            "zillow.com", "realtor.com", "healthgrades.com", "zocdoc.com",
+            "avvo.com", "justia.com", "findlaw.com", "superpages.com",
+            "yellowpages.com", "mapquest.com", "tripadvisor.com",
+            "chamberofcommerce.com", "manta.com", "dnb.com",
+            "rocketreach.co", "signalhire.com", "lusha.com",
+            "clearbit.com", "hunter.io", "snov.io",
             "trustpilot.com", "getapp.com", "producthunt.com",
             "youtu.be", "goo.gl", "bit.ly", "t.co",
             # Job boards, directories, marketplaces, and model repositories.
@@ -2143,6 +2471,16 @@ Respond ONLY with the JSON array."""
             "boardgamegeek.com", "team-bhp.com", "hackaday.com",
             "instructables.com", "thingiverse.com", "printables.com",
             "cults3d.com", "grabcad.com",
+            # Big-corporate / non-US reply noise: support inboxes at these
+            # are never the local US SMB owner we target.
+            "kitco.com", "roblox.com", "fancode.com", "cricbuzz.com",
+            "espncricinfo.com", "hotstar.com", "dream11.com",
+            "practo.com", "homeboxstores.com", "homecentre.com",
+            "marksandspencer.com", "danubehome.com", "panhomestores.com",
+            "citydrinks.com", "swiggy.com", "zomato.com", "blinkit.com",
+            "zeptonow.com", "netflix.com", "spotify.com", "airbnb.com",
+            "uber.com", "doordash.com", "walmart.com", "target.com",
+            "homedepot.com", "lowes.com", "bestbuy.com", "costco.com",
         }
         if domain in noise:
             return True

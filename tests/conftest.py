@@ -67,3 +67,18 @@ def _no_home_seeding(monkeypatch):
     import sellbird.home
 
     monkeypatch.setattr(sellbird.home, "seed_home", lambda home, source: [])
+
+
+@pytest.fixture(autouse=True)
+def _no_mail_server_checks(monkeypatch):
+    """Never connect to a real company's mail server from a test."""
+    import sellbird.integrations.email_finder as ef
+
+    class Unreachable:
+        async def connect(self):
+            raise OSError("no mail server in tests")
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(ef, "_mail_server", lambda host: Unreachable())

@@ -46,7 +46,7 @@ async def test_prospects_below_the_threshold_are_left_new(state, caplog):
     low = await add(state, 1, 30)
     high = await add(state, 2, 80)
     brain = FakeBrain(reply=GOOD)
-    caplog.set_level(logging.INFO, logger="sellbird.writer")
+    caplog.set_level(logging.INFO, logger="orqad_reach.writer")
     await Writer(brain, state, config(min_write_score=60), None).run()
     assert await status(state, high) == "queued"
     assert await status(state, low) == "new"

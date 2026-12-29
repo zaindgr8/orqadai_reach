@@ -1,4 +1,5 @@
-"""A logo under every email the native providers send.
+"""A sender card (photo, full name, links) and/or a logo under every
+email the native providers send.
 
 Off by default: email goes out as plain text. With
 ``channels.email.signature.logo`` set, Gmail, Microsoft 365 and SMTP send
@@ -6,7 +7,7 @@ each email as HTML, with the logo embedded in the message itself (an inline
 ``cid:`` image), so it shows without the recipient allowing remote images.
 Gmail and SMTP also carry the same plain text as the HTML's alternative.
 
-The words are the ones Sellbird wrote, unchanged: the HTML is that text,
+The words are the ones Orqad Reach wrote, unchanged: the HTML is that text,
 escaped, with its paragraphs and line breaks kept and its web addresses made
 clickable. The pre-send gate checks that text, so the only link the HTML adds
 is the logo's own ``link``, which you set.
@@ -38,16 +39,45 @@ class SignatureError(ValueError):
 
 
 @dataclass(frozen=True)
-class Signature:
+class InlineImage:
     data: bytes
     mime: str             # image/png, image/jpeg or image/gif
     filename: str
     content_id: str       # the src="cid:..." the HTML points at
     width: int
     height: int
+
+
+@dataclass(frozen=True)
+class Signature:
+    logo: InlineImage | None
     alt: str
     link: str
     direction: str        # rtl, ltr or auto
+    # The sender card. Shown when any of photo, website or linkedin is set.
+    photo: InlineImage | None = None
+    name: str = ""
+    role: str = ""
+    company: str = ""
+    website: str = ""
+    linkedin: str = ""
+    footer_lines: tuple[str, ...] = ()   # the compliance footer, shown as small print
+
+    @property
+    def images(self) -> tuple[InlineImage, ...]:
+        return tuple(i for i in (self.photo, self.logo) if i)
+
+    @property
+    def has_card(self) -> bool:
+        return bool(self.photo or self.website or self.linkedin)
+
+    # The logo's own fields, as before the card existed.
+    data = property(lambda self: self.logo.data if self.logo else b"")
+    mime = property(lambda self: self.logo.mime if self.logo else "")
+    filename = property(lambda self: self.logo.filename if self.logo else "")
+    content_id = property(lambda self: self.logo.content_id if self.logo else "")
+    width = property(lambda self: self.logo.width if self.logo else 0)
+    height = property(lambda self: self.logo.height if self.logo else 0)
 
 
 def _settings(config):
@@ -55,48 +85,73 @@ def _settings(config):
     return getattr(email, "signature", None)
 
 
-def load_signature(config) -> Signature | None:
-    """The configured signature, or None when there isn't one. Raises
-    SignatureError when there is one but its logo can't be used."""
-    settings = _settings(config)
-    logo = (getattr(settings, "logo", "") or "").strip()
-    if not logo:
-        return None
+def _load_image(path_text: str, what: str, width: int, prefix: str) -> InlineImage:
     try:
-        path = Path(logo).expanduser()
+        path = Path(path_text).expanduser()
         if not path.is_absolute():
             path = PROJECT_ROOT / path
         size = path.stat().st_size
         if size > MAX_LOGO_BYTES:
             raise SignatureError(
-                f"logo {path.name} is {size // 1000} KB; keep it under "
+                f"{what} {path.name} is {size // 1000} KB; keep it under "
                 f"{MAX_LOGO_BYTES // 1000} KB")
         data = path.read_bytes()
     except FileNotFoundError:
-        raise SignatureError(f"logo file not found: {path}") from None
+        raise SignatureError(f"{what} file not found: {path}") from None
     except (OSError, RuntimeError, ValueError) as e:   # ~nouser, a NUL in the path
-        raise SignatureError(f"logo file can't be read: {logo} ({e})") from None
+        raise SignatureError(f"{what} file can't be read: {path_text} ({e})") from None
     mime = _image_type(data)
     if not mime:
-        raise SignatureError(f"logo {path.name} isn't a PNG, JPEG or GIF image")
-    width = int(getattr(settings, "width", 120) or 120)
+        raise SignatureError(f"{what} {path.name} isn't a PNG, JPEG or GIF image")
     size_px = _image_size(data, mime)
     # A header with no usable size is a corrupt file, which would show as a
     # broken image in every email.
     if not size_px or not all(0 < n <= MAX_LOGO_PIXELS for n in size_px):
-        raise SignatureError(f"logo {path.name} is a damaged image")
-    height = round(width * size_px[1] / size_px[0])
-    company = getattr(getattr(config, "persona", None), "company", "") or ""
+        raise SignatureError(f"{what} {path.name} is a damaged image")
+    return InlineImage(
+        data=data, mime=mime, filename=path.name,
+        content_id=f"{prefix}-{hashlib.sha256(data).hexdigest()[:16]}",
+        width=width, height=round(width * size_px[1] / size_px[0]),
+    )
+
+
+def load_signature(config) -> Signature | None:
+    """The configured signature, or None when there isn't one. Raises
+    SignatureError when there is one but its logo or photo can't be used."""
+    settings = _settings(config)
+    logo_path = (getattr(settings, "logo", "") or "").strip()
+    photo_path = (getattr(settings, "photo", "") or "").strip()
+    persona = getattr(config, "persona", None)
+    website = (getattr(settings, "website", "") or "").strip()
+    # Only what's set here: a LinkedIn on the persona alone mustn't turn
+    # plain-text email into HTML with links.
+    linkedin = (getattr(settings, "linkedin", "") or "").strip()
+    if not (logo_path or photo_path or website or linkedin):
+        return None
+    logo = (_load_image(logo_path, "logo", int(getattr(settings, "width", 120) or 120), "logo")
+            if logo_path else None)
+    photo = (_load_image(photo_path, "photo", int(getattr(settings, "photo_size", 72) or 72), "photo")
+             if photo_path else None)
+    company = getattr(persona, "company", "") or ""
+    if company.strip().lower() == "your company":
+        company = ""
+    try:
+        from sellbird.config import compliance_footer_lines
+        footer = tuple(compliance_footer_lines(config))
+    except Exception:
+        footer = ()
     return Signature(
-        data=data,
-        mime=mime,
-        filename=path.name,
-        content_id=f"logo-{hashlib.sha256(data).hexdigest()[:16]}",
-        width=width,
-        height=height,
+        logo=logo,
         alt=(getattr(settings, "alt", "") or company or "logo").strip(),
         link=(getattr(settings, "link", "") or "").strip(),
         direction=(getattr(settings, "direction", "") or "auto").strip().lower(),
+        photo=photo,
+        name=(getattr(persona, "name", "") or "").strip(),
+        role=(getattr(persona, "role", "") or "").strip(),
+        company=company.strip(),
+        website=website,
+        linkedin=linkedin,
+        footer_lines=footer,
     )
 
 
@@ -110,20 +165,101 @@ def signature_problem(config) -> str:
     return ""
 
 
+_INK = "#1B1A2E"
+_MUTED = "#6B6B7B"
+_LINK = "#1F6FB2"
+
+
+def _split_footer(body: str, footer_lines) -> tuple[str, list[str]]:
+    """The body without the compliance footer at its end, and that footer."""
+    text = body.replace("\r\n", "\n").rstrip()
+    footer = "\n".join(footer_lines)
+    if footer and text.endswith(footer):
+        return text[: -len(footer)].rstrip(), list(footer_lines)
+    return text, []
+
+
+def _drop_sign_off(paragraphs: list[str], name: str) -> list[str]:
+    """The card carries the sender's full name, so a last paragraph that is
+    only their name (or first name) would say it twice."""
+    if not paragraphs or not name:
+        return paragraphs
+    last = paragraphs[-1].strip().rstrip(".,")
+    if last.lower() in {name.lower(), name.split()[0].lower()}:
+        return paragraphs[:-1]
+    return paragraphs
+
+
+def _display_url(url: str) -> str:
+    return re.sub(r"^https?://(www\.)?", "", url).rstrip("/")
+
+
+def _card(sig: Signature) -> str:
+    a = f'color:{_LINK};text-decoration:none'
+    name = html.escape(sig.name or sig.company, quote=False)
+    if sig.linkedin and name:
+        name = f'<a href="{html.escape(sig.linkedin)}" style="color:{_INK};text-decoration:none">{name}</a>'
+    role = ", ".join(html.escape(x, quote=False) for x in (sig.role, sig.company if sig.name else "") if x)
+    links = []
+    if sig.website:
+        links.append(f'<a href="{html.escape(sig.website)}" style="{a}">'
+                     f'{html.escape(_display_url(sig.website), quote=False)}</a>')
+    if sig.linkedin:
+        links.append(f'<a href="{html.escape(sig.linkedin)}" style="{a}">LinkedIn</a>')
+    photo = ""
+    if sig.photo:
+        size = sig.photo.width
+        photo = (
+            f'<td style="padding:0 14px 0 0;vertical-align:middle">'
+            f'<img src="cid:{sig.photo.content_id}" width="{size}" height="{size}" '
+            f'alt="{html.escape(sig.name)}" '
+            f'style="display:block;border:0;width:{size}px;height:{size}px;'
+            f'border-radius:50%;object-fit:cover"></td>'
+        )
+    rule = "border-left:2px solid #E3E6EE;padding-left:14px;" if photo else ""
+    lines = [f'<div style="font-size:15px;font-weight:bold;color:{_INK}">{name}</div>'] if name else []
+    if role:
+        lines.append(f'<div style="font-size:13px;color:{_MUTED}">{role}</div>')
+    if links:
+        lines.append(f'<div style="font-size:13px;padding-top:4px">'
+                     + f' <span style="color:#C4C7D0">&middot;</span> '.join(links) + "</div>")
+    return (
+        '<table cellpadding="0" cellspacing="0" border="0" role="presentation" '
+        'style="margin-top:1.25em;border-collapse:collapse"><tr>'
+        f'{photo}<td style="{rule}vertical-align:middle;line-height:1.45">'
+        + "".join(lines) + "</td></tr></table>"
+    )
+
+
 def render_html(body: str, sig: Signature) -> str:
-    """The email as HTML: Sellbird's text, then the logo."""
-    paragraphs = [p for p in re.split(r"\n[ \t]*\n", body.replace("\r\n", "\n").strip()) if p.strip()]
-    text = "\n".join(
+    """The email as HTML: Orqad AI Reach's text, the sender card and logo,
+    then the compliance footer as small print."""
+    text, footer = _split_footer(body, sig.footer_lines)
+    paragraphs = [p for p in re.split(r"\n[ \t]*\n", text.strip()) if p.strip()]
+    if sig.has_card:
+        paragraphs = _drop_sign_off(paragraphs, sig.name)
+    text_html = "\n".join(
         f'<p style="margin:0 0 1em 0">{_paragraph(p)}</p>' for p in paragraphs
     )
-    height = f' height="{sig.height}"'
-    img = (
-        f'<img src="cid:{sig.content_id}" width="{sig.width}"{height} '
-        f'alt="{html.escape(sig.alt)}" '
-        f'style="display:block;border:0;width:{sig.width}px;height:auto">'
-    )
-    if sig.link:
-        img = f'<a href="{html.escape(sig.link)}">{img}</a>'
+    parts = [text_html]
+    if sig.has_card:
+        parts.append(_card(sig))
+    if sig.logo:
+        img = (
+            f'<img src="cid:{sig.logo.content_id}" width="{sig.logo.width}" height="{sig.logo.height}" '
+            f'alt="{html.escape(sig.alt)}" '
+            f'style="display:block;border:0;width:{sig.logo.width}px;height:auto">'
+        )
+        if sig.link:
+            img = f'<a href="{html.escape(sig.link)}">{img}</a>'
+        parts.append(f'<div style="margin-top:1.5em">{img}</div>')
+    if footer:
+        parts.append(
+            f'<div style="margin-top:24px;padding-top:10px;border-top:1px solid #E3E6EE;'
+            f'font-size:11px;line-height:1.5;color:#8A8D99">'
+            + "<br>\n".join(html.escape(line, quote=False) for line in footer)
+            + "</div>"
+        )
     if sig.direction == "auto":
         direction = 'dir="auto"'
     else:
@@ -133,10 +269,9 @@ def render_html(body: str, sig: Signature) -> str:
     return (
         '<!DOCTYPE html>\n<html><head><meta charset="utf-8"></head><body>\n'
         f'<div {direction}>\n'
-        '<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5">\n'
-        f"{text}\n"
-        f'<div style="margin-top:1.5em">{img}</div>\n'
-        "</div>\n</div>\n</body></html>\n"
+        f'<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:{_INK}">\n'
+        + "\n".join(parts) +
+        "\n</div>\n</div>\n</body></html>\n"
     )
 
 
@@ -147,11 +282,12 @@ def set_body(msg: EmailMessage, body: str, sig: Signature | None):
     if sig is None:
         return
     msg.add_alternative(render_html(body, sig), subtype="html")
-    maintype, subtype = sig.mime.split("/")
-    msg.get_payload()[-1].add_related(
-        sig.data, maintype=maintype, subtype=subtype,
-        cid=f"<{sig.content_id}>", filename=sig.filename, disposition="inline",
-    )
+    for image in sig.images:
+        maintype, subtype = image.mime.split("/")
+        msg.get_payload()[-1].add_related(
+            image.data, maintype=maintype, subtype=subtype,
+            cid=f"<{image.content_id}>", filename=image.filename, disposition="inline",
+        )
 
 
 def _paragraph(text: str) -> str:

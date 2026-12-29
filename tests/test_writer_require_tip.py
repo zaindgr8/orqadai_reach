@@ -69,7 +69,7 @@ async def test_off_it_writes_for_a_prospect_with_nothing_to_go_on(state):
 async def test_on_a_prospect_with_nothing_concrete_is_parked_without_a_model_call(state, caplog):
     pid = await add(state, 1)
     brain = FakeBrain(reply=GOOD)
-    caplog.set_level(logging.INFO, logger="sellbird.writer")
+    caplog.set_level(logging.INFO, logger="orqad_reach.writer")
     await Writer(brain, state, config(require_tip=True), None).run()
     assert brain.calls == 0
     assert await status(state, pid) == NO_TIP_STATUS == "no_tip"

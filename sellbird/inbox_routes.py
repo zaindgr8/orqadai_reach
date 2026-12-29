@@ -3,7 +3,7 @@
 Reading every inbox and pausing one are open to the coding agent
 (sellbird.agent_policy); resuming, caps, names, removing and choosing a
 campaign's inboxes are the user's, and so is connecting one: a Gmail or
-Microsoft sign-in opens in the browser on the computer running Sellbird
+Microsoft sign-in opens in the browser on the computer running Orqad Reach
 (the same flow as `sellbird inboxes connect`), and an SMTP password goes
 straight to the system keychain. None of these routes is on the agent's
 allowlist. No response here carries a credential, a keychain ref or SMTP
@@ -27,7 +27,7 @@ from sellbird.mailboxes import (
 )
 from sellbird.secrets import SecretStore, SecretStoreUnavailable
 
-logger = logging.getLogger("sellbird.inbox_routes")
+logger = logging.getLogger("orqad_reach.inbox_routes")
 
 router = APIRouter()
 MAIN_PATH = "main"
@@ -252,7 +252,7 @@ def _connect_problem(kind: str, env) -> str:
     if kind == "gmail":
         client_id = (getattr(env, "gmail_client_id", "") or "").strip()
         if not client_id or not (getattr(env, "gmail_client_secret", "") or "").strip():
-            return ("Google sign-in isn't set up yet. Sellbird signs in to Gmail through "
+            return ("Google sign-in isn't set up yet. Orqad Reach signs in to Gmail through "
                     "your own Google OAuth client, so it needs its Client ID and secret first.")
         if not _GOOGLE_CLIENT_ID.match(client_id):
             return ("The Google Client ID in Settings isn't a real one. It looks like "
@@ -261,7 +261,7 @@ def _connect_problem(kind: str, env) -> str:
     if kind == "microsoft":
         client_id = (getattr(env, "m365_client_id", "") or "").strip()
         if not client_id:
-            return ("Microsoft sign-in isn't set up yet. Sellbird signs in through your own "
+            return ("Microsoft sign-in isn't set up yet. Orqad Reach signs in through your own "
                     "Microsoft app registration, so it needs its Application (client) ID first.")
         if not _GUID.match(client_id):
             return ("The Microsoft Application (client) ID in Settings isn't a real one. It "

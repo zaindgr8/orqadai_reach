@@ -15,7 +15,7 @@ it answers 2xx or the attempts run out.
 
 Signing. Each request carries::
 
-    Sellbird-Signature: t=1767225600,v1=<hex>
+    Orqad-Reach-Signature: t=1767225600,v1=<hex>
 
 where ``v1`` is HMAC-SHA256 of ``"<t>.<raw body>"`` with the endpoint's
 secret. Check it with ``verify_signature`` (or the same few lines in any
@@ -40,12 +40,12 @@ import time
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 
-logger = logging.getLogger("sellbird.events")
+logger = logging.getLogger("orqad_reach.events")
 
 EVENT_TYPES = ("lead.created", "reply.received", "meeting.booked", "stage.changed")
 TEST_EVENT = "test.ping"
 API_VERSION = "2026-11-22"
-SIGNATURE_HEADER = "Sellbird-Signature"
+SIGNATURE_HEADER = "Orqad-Reach-Signature"
 SIGNATURE_TOLERANCE_SECONDS = 300
 
 # Minutes to wait before each retry. After the last one the delivery is
@@ -59,7 +59,7 @@ BATCH = 50
 
 
 def sign(secret: str, body: bytes, timestamp: int | None = None) -> str:
-    """The ``Sellbird-Signature`` header value for ``body``."""
+    """The ``Orqad-Reach-Signature`` header value for ``body``."""
     ts = int(time.time() if timestamp is None else timestamp)
     mac = hmac.new(secret.encode("utf-8"), f"{ts}.".encode("ascii") + body, hashlib.sha256)
     return f"t={ts},v1={mac.hexdigest()}"
@@ -163,9 +163,9 @@ async def _post(client, url: str, secret: str, payload: dict) -> tuple[int, str]
     body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     headers = {
         "Content-Type": "application/json",
-        "User-Agent": "Sellbird-Webhooks/1",
-        "Sellbird-Event": payload["type"],
-        "Sellbird-Delivery": payload["id"],
+        "User-Agent": "Orqad-Reach-Webhooks/1",
+        "Orqad-Reach-Event": payload["type"],
+        "Orqad-Reach-Delivery": payload["id"],
         SIGNATURE_HEADER: sign(secret, body),
     }
     try:

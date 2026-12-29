@@ -320,3 +320,67 @@ async def test_a_logo_that_breaks_mid_drain_leaves_email_waiting_not_failed(tmp_
     assert await state.get_outbox(status="failed") == []
     assert len(await state.get_outbox(status="approved")) == 1
     assert "logo file not found" in (await state.current_sends_held())["reason"]
+
+
+# ── the sender card ──────────────────────────────────────────────────
+
+def card_config(tmp_path, **settings):
+    photo = tmp_path / "me.png"
+    photo.write_bytes(png(40, 40))
+    return SimpleNamespace(
+        persona=SimpleNamespace(company="Acme", name="Pat Example", role="Founder",
+                                linkedin="https://www.linkedin.com/in/pat-example"),
+        channels=SimpleNamespace(email=SimpleNamespace(signature=SignatureConfig(
+            photo=str(photo), website="https://acme.example",
+            linkedin="https://www.linkedin.com/in/pat-example", **settings))),
+        compliance=SimpleNamespace(postal_address="Acme, 1 Main St, Springfield, IL 62701, USA",
+                                   opt_out_line="Not interested? Just let me know."),
+    )
+
+
+def test_card_alone_turns_the_signature_on(tmp_path):
+    sig = load_signature(card_config(tmp_path))
+    assert sig and sig.logo is None and sig.has_card
+    assert sig.photo.width == 72 and sig.linkedin.endswith("/pat-example")
+
+
+def test_card_shows_full_name_links_and_footer_as_small_print(tmp_path, monkeypatch):
+    monkeypatch.setattr("sellbird.config.compliance_footer_lines",
+                        lambda c: [c.compliance.postal_address, c.compliance.opt_out_line])
+    sig = load_signature(card_config(tmp_path))
+    body = ("Hi Sam,\n\nA short note.\n\nPat\n\n"
+            "Acme, 1 Main St, Springfield, IL 62701, USA\nNot interested? Just let me know.")
+    out = render_html(body, sig)
+    assert "Pat Example" in out and "Founder, Acme" in out
+    assert 'href="https://www.linkedin.com/in/pat-example"' in out
+    assert ">acme.example</a>" in out
+    assert f'cid:{sig.photo.content_id}' in out
+    # The bare first-name sign-off gives way to the card's full name.
+    assert "<p style=\"margin:0 0 1em 0\">Pat</p>" not in out
+    # The footer is under the card, once.
+    assert out.count("1 Main St") == 1 and out.index("Pat Example") < out.index("1 Main St")
+
+
+def test_mime_carries_the_photo_inline(tmp_path):
+    sig = load_signature(card_config(tmp_path))
+    msg = EmailMessage()
+    set_body(msg, "Hello", sig)
+    parsed = email.message_from_bytes(msg.as_bytes(), policy=email.policy.default)
+    cids = [p["Content-ID"] for p in parsed.walk() if p.get_content_maintype() == "image"]
+    assert cids == [f"<{sig.photo.content_id}>"]
+
+
+def test_bad_card_links_are_rejected():
+    with pytest.raises(ValidationError):
+        SignatureConfig(website="javascript:alert(1)")
+    with pytest.raises(ValidationError):
+        SignatureConfig(photo_size=5)
+
+
+def test_a_linkedin_on_the_persona_alone_keeps_email_plain_text():
+    cfg = SimpleNamespace(
+        persona=SimpleNamespace(company="Acme", name="Pat Example", role="Founder",
+                                linkedin="https://www.linkedin.com/in/pat-example"),
+        channels=SimpleNamespace(email=SimpleNamespace(signature=SignatureConfig())),
+    )
+    assert load_signature(cfg) is None

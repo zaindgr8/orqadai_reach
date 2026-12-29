@@ -2,7 +2,7 @@
 
 import logging
 
-logger = logging.getLogger("sellbird.calendar")
+logger = logging.getLogger("orqad_reach.calendar")
 
 
 class CalendarClient:

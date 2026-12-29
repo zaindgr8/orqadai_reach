@@ -1,4 +1,4 @@
-# Sellbird — OrqadAI Emails install
+# Orqad Reach — OrqadAI Emails install
 
 Fresh copy of https://github.com/ethanplusai/sellbird.git (commit 6b118c6, 4 Dec 2026), placed here 10 Dec 2026.
 This is separate from the existing ~/sellbird install (DevMate / USA setup, dashboard port 5555).

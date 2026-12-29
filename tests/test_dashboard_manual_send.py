@@ -337,6 +337,8 @@ def test_sellbird_can_send(monkeypatch, cfg, env, provider_ok, expected):
     monkeypatch.setattr(sellbird.config, "load_config", lambda: cfg)
     monkeypatch.setattr(sellbird.config, "load_env", lambda: env)
     monkeypatch.setattr(mp, "get_mail_provider", lambda c, e: _Provider(provider_ok))
+    # No extra inboxes: this machine's own data/ mustn't decide the answer.
+    monkeypatch.setattr(dash, "_extra_inboxes_connected", lambda: False)
     # These tests don't use the env fixture, so this is the real check.
     assert dash._sellbird_can_send() is expected
 

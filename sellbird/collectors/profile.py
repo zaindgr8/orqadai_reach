@@ -29,7 +29,7 @@ from sellbird.collectors.discover import (
     name_from_domain, name_matches_domain, site_name_from_html,
 )
 
-logger = logging.getLogger("sellbird.collectors.profile")
+logger = logging.getLogger("orqad_reach.collectors.profile")
 
 TIMEOUT = httpx.Timeout(connect=8.0, read=12.0, write=8.0, pool=8.0)
 USER_AGENTS = [
@@ -307,7 +307,7 @@ _WEAK_BLOCK_MARKERS = (
 def looks_like_challenge(text: str, status: int = 200) -> bool:
     """A bot challenge or block page — not a real page that happens to load
     reCAPTCHA for its contact form (which used to read as "blocked" and
-    cost Sellbird the whole site). Ordinary words ("access denied", "protected
+    cost Orqad Reach the whole site). Ordinary words ("access denied", "protected
     by reCAPTCHA") only count on a short page served as an error or 202."""
     if not text:
         return False
@@ -660,7 +660,7 @@ _NOT_THEIR_RAISE = re.compile(
 # With no round named, money is a raise only when the sentence says so
 # (funding, investors, led by) or "we raised $XM" says it plainly; never
 # loans, verdicts, deals or donations (law firms, brokers and builders
-# are Sellbird's prospects too), or money raised for someone.
+# are Orqad Reach's prospects too), or money raised for someone.
 _NOT_FUNDING_MONEY = re.compile(
     r"\b(?:arr|mrr|revenue|sales|bookings|pipeline|contracts?|deals?|orders?|savings|grants?|loans?|mortgages?"
     r"|verdicts?|settlements?|judgments?|transactions?|projects?|volume|worth|donations?|donated|charity"

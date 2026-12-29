@@ -19,10 +19,12 @@ from datetime import datetime, timedelta, timezone
 
 from sellbird.brain import Brain
 from sellbird.config import (
+    sendable_statuses,
     SellbirdConfig, EnvConfig, cold_daily_cap, compliance_footer_lines, compliance_notice,
     compliance_of, live_do_not_contact, operator_timezone, send_window_of,
 )
 from sellbird import extensions
+from sellbird.email_style import full_sign_off
 from sellbird.gate import autopilot_review, do_not_contact_match, pre_send_check
 from sellbird.send_hooks import NO_HEADERS_HOLD, SendCheck, SendHookError, extra_headers, first_verdict
 from sellbird.send_window import in_window, next_send_time, recipient_country, recipient_zone
@@ -45,14 +47,14 @@ from sellbird.state import (
 # whatever its schedule says.
 MIN_FOLLOW_UP_GAP = timedelta(days=1)
 
-logger = logging.getLogger("sellbird.sender")
+logger = logging.getLogger("orqad_reach.sender")
 
 # Max sends drained per heartbeat cycle — spreads volume through the day
 # instead of bursting the daily cap in one minute.
-MAX_SENDS_PER_CYCLE = 8
+MAX_SENDS_PER_CYCLE = 15
 # How many due emails quiet hours look through for one that can go now.
 QUIET_HOURS_SCAN = 200
-SEND_JITTER_SECONDS = (4, 15)
+SEND_JITTER_SECONDS = (2, 6)
 # Optional Precleared check: an email whose address Precleared couldn't
 # check is moved back this far, behind other email, rather than asked about
 # again every cycle. Failures for this many different domains with no answer
@@ -75,11 +77,9 @@ EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$")
 # we never re-send to someone already contacted, replied, opted out, or lost.
 SENDABLE_STATUSES = {"new", "queued"}
 
-# Email confidence levels safe to send to. "verified" only by default;
-# "risky" (catch-all domains) is opt-in via config. Never send to a "guess"
-# or "invalid" address — that bounces and burns the sending domain.
-SENDABLE_EMAIL_STATUSES = {"verified"}
-SENDABLE_EMAIL_STATUSES_WITH_RISKY = {"verified", "risky"}
+# Email confidence levels a first email may go to: config.sendable_statuses.
+# "verified" only by default; "risky" (catch-all domains) and "guess"
+# (nothing could confirm it) are the user's choice. Never "invalid".
 
 
 def _utcnow() -> datetime:
@@ -139,7 +139,7 @@ class Sender:
         """The time zone this recipient's send window is in: their own when
         it can be told (with recipient_timezone on), otherwise the zone in
         usage.quiet_hours, as before. ``country`` is the recipient's country
-        from Precleared, ``given`` the one Sellbird gave the check (see
+        from Precleared, ``given`` the one Orqad Reach gave the check (see
         _recipient_country) and ``names`` the company and person names it
         gave (see _recipient_names), which a cached verdict is keyed on."""
         window = send_window_of(self.config)
@@ -169,7 +169,7 @@ class Sender:
             return operator_timezone(self.config)
 
     async def _recipient_country(self, prospect) -> str:
-        """The recipient's country when Sellbird is sure of it, for the
+        """The recipient's country when Orqad Reach is sure of it, for the
         compliance check (see send_window.recipient_country). A failure to
         work it out means none for this one email, which Precleared then
         works out itself, instead of stopping the drain."""
@@ -425,11 +425,7 @@ class Sender:
             return
 
         # 3. Add leads — validated, deduped, never-contacted, deliverable-only
-        allow_risky = getattr(self.config.channels.email, "send_to_risky", False)
-        sendable_email = (
-            SENDABLE_EMAIL_STATUSES_WITH_RISKY if allow_risky
-            else SENDABLE_EMAIL_STATUSES
-        )
+        sendable_email = sendable_statuses(self.config.channels.email)
         prospects = []
         seen_emails: set[str] = set()
         skipped_unverified = 0
@@ -653,11 +649,7 @@ class Sender:
             self.config.channels.email, "require_approval", True
         )
         initial_status = "pending_review" if require_approval else "approved"
-        allow_risky = getattr(self.config.channels.email, "send_to_risky", False)
-        sendable_email = (
-            SENDABLE_EMAIL_STATUSES_WITH_RISKY if allow_risky
-            else SENDABLE_EMAIL_STATUSES
-        )
+        sendable_email = sendable_statuses(self.config.channels.email)
 
         staged = 0
         skipped = 0
@@ -748,9 +740,11 @@ class Sender:
         applies to mail already queued; not added again when the body already
         ends with it."""
         footer = "\n".join(compliance_footer_lines(self.config))
-        if not footer or body.rstrip().endswith(footer):
-            return body
-        return body.rstrip() + "\n\n" + footer
+        text = body.rstrip()
+        if footer and text.endswith(footer):
+            text = text[: -len(footer)].rstrip()
+        text = full_sign_off(self.config, text)
+        return text + "\n\n" + footer if footer else text
 
     def _outgoing_body(self, item: dict) -> str:
         """The exact body that goes out: cold email gets the footer, replies don't."""
@@ -825,7 +819,7 @@ class Sender:
             # Stop-on-reply / opt-out: never continue a sequence after contact.
             if prospect.status in STOP_STATUSES:
                 return "cancelled", f"prospect status '{prospect.status}'"
-            # The user already emailed them by hand: whatever Sellbird staged
+            # The user already emailed them by hand: whatever Orqad Reach staged
             # (before, during or after that) would be a second email.
             if await self.state.get_setting(MANUAL_SEND_KEY + prospect.id):
                 return "cancelled", HAND_SENT_REASON
@@ -837,7 +831,7 @@ class Sender:
             colleague = await self.state.colleague_who_replied(prospect.id)
             if colleague:
                 return "cancelled", f"{COLLEAGUE_REPLIED} ({colleague})"
-        # Sellbird's writing rules (no dashes, no exclamation marks, no AI
+        # Orqad Reach's writing rules (no dashes, no exclamation marks, no AI
         # phrases): a draft that breaks them waits for an edit instead of
         # going out. Length and shape were checked when it was written, so an
         # edit you made on purpose isn't second-guessed here.
@@ -849,7 +843,9 @@ class Sender:
             return "pending_review", (HELD_FOR_REVIEW + "the email " + "; ".join(style))[:300]
         gate = pre_send_check(
             item["to_email"], item["subject"], self._outgoing_body(item),
-            prospect=prospect, allow_risky=allow_risky, kind=item["kind"],
+            prospect=prospect, allow_risky=allow_risky,
+            allow_guess=getattr(self.config.channels.email, "send_to_guess", False),
+            kind=item["kind"],
             postal_address=compliance_of(self.config).postal_address,
             do_not_contact=live_do_not_contact(self.config),
         )
@@ -1027,7 +1023,7 @@ class Sender:
             if order:
                 await self.state.update_outbox_item(item["id"], status=order[0], error=order[1])
                 continue
-            # The recipient's country when Sellbird is sure of it, and the
+            # The recipient's country when Orqad Reach is sure of it, and the
             # company's and person's names: they go with the compliance
             # check, and a cached verdict is keyed on them.
             country = await self._recipient_country(prospect) if needs_check else ""
@@ -1195,6 +1191,13 @@ class Sender:
                 await self.state.update_outbox_item(item["id"], status="approved")
                 await self.state.note_sends_held(SIGNATURE_HOLD_PREFIX + result.error[10:].strip())
                 logger.warning(f"Sender: {result.error} — outbox is holding.")
+                break
+            if not result.ok and getattr(result, "signed_out", False):
+                # Nothing left: the mailbox's sign-in is what failed, so this
+                # email and the rest wait for it instead of failing one by one.
+                await self.state.update_outbox_item(item["id"], status="approved")
+                await self.state.note_sends_held(result.error)
+                logger.warning(f"Sender: {result.error} Outbox is holding.")
                 break
             if not result.ok:
                 # The provider says it may have accepted it: never retry, and

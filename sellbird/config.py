@@ -1,4 +1,4 @@
-"""Configuration loader for Sellbird. Reads sellbird.yaml + .env."""
+"""Configuration loader for Orqad Reach. Reads sellbird.yaml + .env."""
 
 import logging
 import os
@@ -20,11 +20,11 @@ from pydantic import (
 
 from sellbird.paths import PROJECT_ROOT
 
-logger = logging.getLogger("sellbird.config")
+logger = logging.getLogger("orqad_reach.config")
 
 
 class ConfigError(Exception):
-    """Raised when Sellbird's configuration is missing or invalid."""
+    """Raised when Orqad Reach's configuration is missing or invalid."""
 
 
 class ConfigFileNotFoundError(ConfigError, FileNotFoundError):
@@ -89,7 +89,7 @@ class ICPConfig(BaseModel):
 class WarmupConfig(BaseModel):
     """Cold-email ramp for a new domain or mailbox.
 
-    Sellbird doesn't run a warmup network itself; that needs a pool of real
+    Orqad Reach doesn't run a warmup network itself; that needs a pool of real
     inboxes (Instantly, Lemwarm, Mailreach...). This is the other half: no
     cold email goes out for ``min_days`` after ``start_date``, then the cold
     cap climbs from ``start_sends`` by ``daily_increase`` a day until it
@@ -161,7 +161,7 @@ class SendWindowConfig(BaseModel):
 
     Off unless ``channels.email.send_window`` is set. A cold email goes out
     only between ``start`` and ``end`` (on weekdays, with ``weekdays_only``)
-    in the recipient's own time zone, worked out from what Sellbird knows
+    in the recipient's own time zone, worked out from what Orqad Reach knows
     about them (see sellbird/send_window.py). Recipients whose zone can't be
     told get the window in ``usage.quiet_hours.timezone``; so does everyone
     with ``recipient_timezone: false``. Follow-ups keep their delay_days and
@@ -208,16 +208,17 @@ def send_window_of(config) -> "SendWindowConfig | None":
 
 
 def operator_timezone(config) -> str:
-    """usage.quiet_hours.timezone: the zone Sellbird itself runs on."""
+    """usage.quiet_hours.timezone: the zone Orqad Reach itself runs on."""
     quiet = getattr(getattr(config, "usage", None), "quiet_hours", None)
     return getattr(quiet, "timezone", "") or "UTC"
 
 
 class SignatureConfig(BaseModel):
-    """A logo under every email (see sellbird/integrations/signature.py).
+    """A sender card and/or a logo under every email (see
+    sellbird/integrations/signature.py).
 
-    Empty ``logo``: no signature, and email goes out as plain text, as
-    before. Gmail, Microsoft and SMTP only.
+    No logo, photo, website or LinkedIn: no signature, and email goes out
+    as plain text, as before. Gmail, Microsoft and SMTP only.
     """
 
     logo: str = ""            # PNG, JPEG or GIF; relative to the project folder, or absolute
@@ -225,8 +226,18 @@ class SignatureConfig(BaseModel):
     alt: str = ""             # shown when images are off; empty → persona.company
     link: str = ""            # optional https:// address the logo opens
     direction: str = "auto"   # "rtl" for Hebrew or Arabic email, "ltr", or "auto"
+    # A sender card: the sender's full name, role and company (from
+    # persona), with a photo and links. Any of these turns it on.
+    photo: str = ""           # PNG, JPEG or GIF of the sender, shown round
+    photo_size: int = 72      # display size in pixels
+    website: str = ""         # https:// address shown under the name
+    linkedin: str = ""        # https:// profile the name opens
+    # How plain-text email ends: "first" (just "Sam"), or "full": the full
+    # name, then "Role, Company" on the next line. No links, no images, so
+    # it costs nothing in deliverability.
+    sign_off: str = "first"
 
-    @field_validator("logo", "alt", "link", mode="before")
+    @field_validator("logo", "alt", "link", "photo", "website", "linkedin", mode="before")
     @classmethod
     def _blank_is_empty(cls, v):
         return "" if v is None else str(v).strip()
@@ -238,11 +249,26 @@ class SignatureConfig(BaseModel):
             raise ValueError("signature.width must be between 16 and 600 pixels.")
         return v
 
-    @field_validator("link")
+    @field_validator("sign_off", mode="before")
     @classmethod
-    def _web_link(cls, v: str) -> str:
+    def _known_sign_off(cls, v):
+        v = (str(v) if v is not None else "first").strip().lower() or "first"
+        if v not in ("first", "full"):
+            raise ValueError("signature.sign_off must be first or full.")
+        return v
+
+    @field_validator("photo_size")
+    @classmethod
+    def _sane_photo_size(cls, v: int) -> int:
+        if not 24 <= v <= 200:
+            raise ValueError("signature.photo_size must be between 24 and 200 pixels.")
+        return v
+
+    @field_validator("link", "website", "linkedin")
+    @classmethod
+    def _web_link(cls, v: str, info) -> str:
         if v and not re.match(r"https?://[^\s\"<>]+$", v):
-            raise ValueError(f"signature.link '{v}' must be a web address (https://...).")
+            raise ValueError(f"signature.{info.field_name} '{v}' must be a web address (https://...).")
         return v
 
     @field_validator("direction", mode="before")
@@ -270,6 +296,10 @@ class EmailChannelConfig(BaseModel):
     # mailboxes. Off by default — catch-alls accept everything, so a bad
     # guess still bounces.
     send_to_risky: bool = False
+    # When True, also send to addresses nothing could confirm ("guess"), for
+    # people you uploaded and people in icp.industries. Known-bad addresses
+    # are never emailed. Off by default: many of these bounce.
+    send_to_guess: bool = False
     # Don't write for prospects scored below this (0-100, Scout's fit
     # score). 0, the default, writes for everyone with a deliverable
     # address, as before. Raising it keeps Claude calls (and sends) for the
@@ -345,7 +375,7 @@ def legacy_sending_held(config) -> bool:
     """True when Instantly is the provider and approval is required.
 
     Instantly has no per-email approval queue, so with require_approval on
-    Sellbird holds campaign deployment and hands replies to a human.
+    Orqad Reach holds campaign deployment and hands replies to a human.
     """
     email = getattr(getattr(config, "channels", None), "email", None)
     return (getattr(email, "provider", "") == "instantly"
@@ -425,7 +455,7 @@ class PreclearedConfig(BaseModel):
     # PRECLEARED_SENDER_COUNTRIES (GB, US, CA, DE, FR, AU, IE, NL, ES, IT, LV,
     # AE, EG or QA). Required when enabled.
     sender_country: str = ""
-    # Where prospect addresses come from, in Precleared's terms. Sellbird
+    # Where prospect addresses come from, in Precleared's terms. Orqad Reach
     # builds most addresses from a learned pattern, so the honest default
     # is "unknown"; use "published" only if yours are copied from the
     # businesses' own websites.
@@ -644,7 +674,7 @@ def compliance_notice(config) -> str:
     return (
         "Cold emails will go out without " + " or ".join(missing) + ". US law "
         "(CAN-SPAM) requires both in every cold email. Set them in sellbird.yaml "
-        "(or sellbird.local.yaml if you trained Sellbird)."
+        "(or sellbird.local.yaml if you trained Orqad Reach)."
     )
 
 
@@ -705,11 +735,11 @@ _MODEL_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,127}$")
 
 
 class BrainConfig(BaseModel):
-    """Which subscription Sellbird thinks with.
+    """Which subscription Orqad Reach thinks with.
 
     ``claude`` (default) runs Claude Code headless on your Claude plan.
     ``codex`` runs Codex on your ChatGPT plan. There is never an automatic
-    fallback between them, and an explicit ``model`` only affects Sellbird —
+    fallback between them, and an explicit ``model`` only affects Orqad Reach —
     your own Claude Code / Codex settings are never read or changed.
     """
 
@@ -752,13 +782,13 @@ class WriterConfig(BaseModel):
     # Run every draft through one extra editing-only brain call using the
     # Humanizer skill's instructions (~/.claude/skills/humanizer/SKILL.md,
     # or SELLBIRD_HUMANIZER_SKILL). Off by default: installing the skill for
-    # your own Claude Code use never changes what Sellbird sends on its own.
+    # your own Claude Code use never changes what Orqad Reach sends on its own.
     humanizer: bool = False
-    # Your own rules for the emails Sellbird drafts, as a markdown file:
+    # Your own rules for the emails Orqad Reach drafts, as a markdown file:
     # length, structure, what to say about the product, links, subject lines,
     # sign-off. When set, it replaces the Writer's built-in shape (email 1
     # under 75 words, an observation and a question, no pitch). A path
-    # relative to the Sellbird folder; skills/email_rules.md is gitignored.
+    # relative to the Orqad Reach folder; skills/email_rules.md is gitignored.
     # The FACTS rule, the send gate and do-not-contact still apply. A file
     # that is set but can't be read stops writing until it's fixed.
     email_rules: str = ""
@@ -795,7 +825,7 @@ MAX_EMAIL_RULES_CHARS = 20_000
 
 
 class EmailRulesError(ConfigError):
-    """writer.email_rules names a file Sellbird can't use."""
+    """writer.email_rules names a file Orqad Reach can't use."""
 
 
 def load_email_rules(config) -> str:
@@ -846,7 +876,7 @@ class TextingConfig(BaseModel):
     stored yes, never to a number that said STOP, and never in quiet hours:
     that check is in code (sellbird.consent) and has no off switch."""
     enabled: bool = False
-    # Their local time when Sellbird knows their time zone, else yours.
+    # Their local time when Orqad Reach knows their time zone, else yours.
     quiet_hours: TextQuietHours = TextQuietHours()
     # Someone who texts your number first may be answered. false = even then
     # a yes has to be recorded by hand before any reply goes out.
@@ -856,17 +886,17 @@ class TextingConfig(BaseModel):
 
 
 class InboundConfig(BaseModel):
-    """Leads that come to you (sellbird.leads, sellbird.form_mail). Sellbird
+    """Leads that come to you (sellbird.leads, sellbird.form_mail). Orqad Reach
     hosts no forms: it reads the notification emails your form tool already
-    sends to an inbox Sellbird reads, and your agent can add a lead from
+    sends to an inbox Orqad Reach reads, and your agent can add a lead from
     anywhere. What a submitter typed is kept as data and never followed."""
     # Addresses or domains whose mail is a form notification, for example
     # the address your own website's form plugin sends from.
     form_senders: list[str] = []
-    # Also recognise mail from the form tools Sellbird knows by their
+    # Also recognise mail from the form tools Orqad Reach knows by their
     # sending domain (sellbird.form_mail.KNOWN_FORM_SENDERS).
     known_form_tools: bool = True
-    # Sellbird drafts a first answer to each new lead on its next cycle.
+    # Orqad Reach drafts a first answer to each new lead on its next cycle.
     # false = the lead is recorded and the answer is left to you or your agent.
     draft_answers: bool = True
     # A first answer waits for you even on autopilot: the address was typed
@@ -878,7 +908,7 @@ class InboundConfig(BaseModel):
 
 
 class MentionsConfig(BaseModel):
-    """Brand mentions (sellbird.mentions): Sellbird searches for the terms
+    """Brand mentions (sellbird.mentions): Orqad Reach searches for the terms
     you watch and lists what it finds. It only ever searches and reads; it
     never posts. Nothing runs until at least one term is being watched."""
     # Where to look. hackernews and news need no key. reddit and youtube use
@@ -919,7 +949,7 @@ class SellbirdConfig(BaseModel):
     texting: TextingConfig = TextingConfig()
     inbound: InboundConfig = InboundConfig()
     mentions: MentionsConfig = MentionsConfig()
-    # The file it was loaded from, so a running Sellbird can re-read the
+    # The file it was loaded from, so a running Orqad Reach can re-read the
     # sending mode from that same file (refresh_sending_mode).
     _source_path: str | None = PrivateAttr(default=None)
 
@@ -986,7 +1016,7 @@ def current_config() -> "SellbirdConfig | None":
 
 
 def load_config(config_path: str | None = None) -> SellbirdConfig:
-    """Load Sellbird configuration from YAML file.
+    """Load Orqad Reach configuration from YAML file.
 
     Raises ConfigError with a clear, actionable message on any problem.
     """
@@ -1014,7 +1044,7 @@ def load_config(config_path: str | None = None) -> SellbirdConfig:
         raise ConfigError(f"Could not read {config_path}: {e}")
 
     if data is None:
-        raise ConfigError(f"{config_path} is empty. Run 'sellbird setup' to configure Sellbird.")
+        raise ConfigError(f"{config_path} is empty. Run 'sellbird setup' to configure Orqad Reach.")
     if not isinstance(data, dict):
         raise ConfigError(
             f"{config_path} must contain a YAML mapping (key: value pairs), "
@@ -1070,7 +1100,10 @@ def load_brain_config(config_path: str | None = None) -> BrainConfig:
 
 def load_env() -> EnvConfig:
     """Load environment variables from .env file."""
-    load_dotenv()
+    # This home's own file. A bare load_dotenv() searches upwards from this
+    # source file, so another home on the same install (SELLBIRD_HOME) would
+    # pick up the checkout's keys.
+    load_dotenv(PROJECT_ROOT / ".env")
     env = EnvConfig(
         instantly_api_key=os.getenv("INSTANTLY_API_KEY", "").strip(),
         dataforseo_login=os.getenv("DATAFORSEO_LOGIN", "").strip(),
@@ -1107,8 +1140,6 @@ def load_env() -> EnvConfig:
 # waits in the Outbox for you; false is autopilot. The dashboard can switch
 # it, so it is edited in place: one line changes and the comments stay.
 
-_APPROVAL_LINE_RE = re.compile(
-    r"^(?P<lead>[ \t]*require_approval[ \t]*:[ \t]*)(?P<val>[^\s#]+)", re.MULTILINE)
 _EMAIL_KEY_RE = re.compile(r"^(?P<ind>[ \t]+)email[ \t]*:[ \t]*(?:#.*)?$", re.MULTILINE)
 
 
@@ -1118,10 +1149,11 @@ def _email_section(data):
     return email if isinstance(email, dict) else None
 
 
-def _with_approval_line(raw: str, word: str) -> list[str]:
-    """Ways to say require_approval: <word> in ``raw``: change the line that
+def _with_email_line(raw: str, key: str, word: str) -> list[str]:
+    """Ways to say <key>: <word> in ``raw``: change the line that
     is there, or add one under an ``email:`` key."""
-    out = [raw[:m.start("val")] + word + raw[m.end("val"):] for m in _APPROVAL_LINE_RE.finditer(raw)]
+    line_re = re.compile(rf"^(?P<lead>[ \t]*{key}[ \t]*:[ \t]*)(?P<val>[^\s#]+)", re.MULTILINE)
+    out = [raw[:m.start("val")] + word + raw[m.end("val"):] for m in line_re.finditer(raw)]
     for m in _EMAIL_KEY_RE.finditer(raw):
         child = m.group("ind") + "  "
         for line in raw[m.end():].split("\n")[1:]:
@@ -1131,15 +1163,29 @@ def _with_approval_line(raw: str, word: str) -> list[str]:
             if len(indent) > len(m.group("ind")):
                 child = indent
             break
-        out.append(raw[:m.end()] + f"\n{child}require_approval: {word}" + raw[m.end():])
+        out.append(raw[:m.end()] + f"\n{child}{key}: {word}" + raw[m.end():])
     return out
 
 
 def set_require_approval(value: bool, path=None) -> Path:
-    """Write channels.email.require_approval into the config file Sellbird
+    """Write channels.email.require_approval into the config file Orqad Reach
     reads (sellbird.local.yaml wins, as in load_config). Only that value
     changes: the result must parse to the same settings apart from it, or
     nothing is written and ConfigError says to set it by hand."""
+    return _set_email_value("require_approval", bool(value), "true" if value else "false", path)
+
+
+EMAIL_PROVIDERS = ("gmail", "microsoft", "smtp", "instantly")
+
+
+def set_email_provider(provider: str, path=None) -> Path:
+    """Write channels.email.provider the same careful way."""
+    if provider not in EMAIL_PROVIDERS:
+        raise ConfigError(f"Unknown email provider: {provider}")
+    return _set_email_value("provider", provider, f'"{provider}"', path)
+
+
+def _set_email_value(key: str, value, word: str, path=None) -> Path:
     import copy
     import shutil
     path = Path(path or _find_config_file())
@@ -1150,18 +1196,17 @@ def set_require_approval(value: bool, path=None) -> Path:
         raw = data_bytes.decode("utf-8-sig").replace("\r\n", "\n")
     except UnicodeDecodeError:
         raise ConfigError(f"{path.name} isn't UTF-8, so it isn't rewritten. Set "
-                          f"channels.email.require_approval there by hand.")
+                          f"channels.email.{key} there by hand.")
     try:
         data = yaml.safe_load(raw)
     except yaml.YAMLError as e:
         raise ConfigError(f"Invalid YAML in {path.name}: {e}")
     if _email_section(data) is None:
         raise ConfigError(f"{path.name} has no channels.email section. Set "
-                          f"channels.email.require_approval there by hand.")
+                          f"channels.email.{key} there by hand.")
     expected = copy.deepcopy(data)
-    _email_section(expected)["require_approval"] = bool(value)
-    word = "true" if value else "false"
-    for new in _with_approval_line(raw, word):
+    _email_section(expected)[key] = value
+    for new in _with_email_line(raw, key, word):
         try:
             if yaml.safe_load(new) != expected:
                 continue
@@ -1179,8 +1224,8 @@ def set_require_approval(value: bool, path=None) -> Path:
             tmp.unlink(missing_ok=True)
         _mode_cache.pop(str(target), None)
         return path
-    raise ConfigError(f"Couldn't change require_approval in {path.name} safely. "
-                      f"Set channels.email.require_approval: {word} there by hand.")
+    raise ConfigError(f"Couldn't change {key} in {path.name} safely. "
+                      f"Set channels.email.{key}: {word} there by hand.")
 
 
 _mode_cache: dict[str, tuple[tuple, object]] = {}
@@ -1188,7 +1233,7 @@ _mode_cache: dict[str, tuple[tuple, object]] = {}
 
 def refresh_sending_mode(config, path=None) -> bool:
     """Bring a running config's require_approval in line with the file it was
-    loaded from, so a switch made while Sellbird runs counts at once: the
+    loaded from, so a switch made while Orqad Reach runs counts at once: the
     sender, writer and handler call this before they queue or send. Cheap:
     the file is only read again when it changed. True when the value
     changed. A config not loaded from a file, or a file that can't be read,
@@ -1221,6 +1266,56 @@ def refresh_sending_mode(config, path=None) -> bool:
     return True
 
 
+# Who may be emailed, from the strictest to the widest.
+REACH = {"confirmed": (False, False), "catch_all": (True, False), "everyone": (True, True)}
+
+
+def reach_of(email) -> str:
+    """Which of REACH an email config is (a guess is sent only on "everyone")."""
+    if getattr(email, "send_to_guess", False):
+        return "everyone"
+    return "catch_all" if getattr(email, "send_to_risky", False) else "confirmed"
+
+
+def sendable_statuses(email) -> set[str]:
+    """The email_status values a first email may go to."""
+    risky, guess = REACH[reach_of(email)]
+    return {"verified"} | ({"risky"} if risky else set()) | ({"guess"} if guess else set())
+
+
+def set_reach(who: str, path=None) -> Path:
+    if who not in REACH:
+        raise ConfigError(f"Unknown choice: {who}")
+    risky, guess = REACH[who]
+    _set_email_value("send_to_guess", guess, str(guess).lower(), path)
+    return _set_email_value("send_to_risky", risky, str(risky).lower(), path)
+
+
+def set_max_bounce_rate(rate: float, path=None) -> Path:
+    rate = float(rate)
+    if not 0 <= rate <= 1:
+        raise ConfigError("The bounce limit is a share from 0 (off) to 1.")
+    return _set_email_value("max_bounce_rate", rate, str(rate), path)
+
+
+def refresh_reach(config) -> bool:
+    """Bring who may be emailed, and the bounce limit, in line with the file
+    a running config came from. True when something changed."""
+    path = getattr(config, "_source_path", None)
+    if not path:
+        return False
+    try:
+        fresh = load_config(str(path)).channels.email
+    except Exception:
+        return False          # a file mid-edit leaves the running values alone
+    email, changed = config.channels.email, False
+    for key in ("send_to_risky", "send_to_guess", "max_bounce_rate"):
+        if getattr(email, key) != getattr(fresh, key):
+            setattr(email, key, getattr(fresh, key))
+            changed = True
+    return changed
+
+
 _dnc_cache: dict[str, tuple[tuple, list[str] | None]] = {}
 
 
@@ -1228,7 +1323,7 @@ def live_do_not_contact(config) -> list[str]:
     """The do-not-contact list as the config file says it is now.
 
     Someone who sees an approved email to a company they must not contact
-    adds it to the list while Sellbird runs; waiting for a restart would let
+    adds it to the list while Orqad Reach runs; waiting for a restart would let
     that email go. Re-read only when the file changed (as refresh_sending_mode
     does). A file that can't be read, or a list with a mistake in it, keeps
     the last good list: never an empty one.
@@ -1272,7 +1367,7 @@ def do_not_contact_from_file(path=None) -> list[str]:
 
 
 def _find_config_file() -> str:
-    """Search for Sellbird's config.
+    """Search for Orqad Reach's config.
 
     ``sellbird.local.yaml`` wins when present. It is gitignored, so a fork can
     carry a real product configuration (trained on an actual company) while

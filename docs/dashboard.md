@@ -6,11 +6,11 @@
 sellbird dashboard     # prints the link to open, e.g. http://127.0.0.1:5555/#token=…
 ```
 
-**Opening it.** The dashboard can change your mail settings, approve the outbox and start Sellbird, so it is locked to you, not just to your machine. On first start it creates a random token in `data/dashboard-token` (readable only by you) and prints a link carrying it after the `#`. Open that link: the page keeps the token for that browser tab only and removes it from the address bar. A new tab, or a tab opened without the link, shows a locked screen; paste the token there, or run `sellbird dashboard --url` to print the link again. Every API request needs the token as an `Authorization: Bearer` header — scripts and `curl` included — and the token is never accepted from a cookie or a query string. Delete `data/dashboard-token` and restart the dashboard to replace it.
+**Opening it.** The dashboard can change your mail settings, approve the outbox and start Orqad Reach, so it is locked to you, not just to your machine. On first start it creates a random token in `data/dashboard-token` (readable only by you) and prints a link carrying it after the `#`. Open that link: the page keeps the token for that browser tab only and removes it from the address bar. A new tab, or a tab opened without the link, shows a locked screen; paste the token there, or run `sellbird dashboard --url` to print the link again. Every API request needs the token as an `Authorization: Bearer` header — scripts and `curl` included — and the token is never accepted from a cookie or a query string. Delete `data/dashboard-token` and restart the dashboard to replace it.
 
 **It only listens on this machine.** `--host` accepts loopback addresses only (`127.0.0.1`, `::1`, `localhost`), and requests must name one of them in their `Host` header, which also stops a DNS name pointed at 127.0.0.1 from reaching it. Requests sent by other websites open in your browser are refused. To use it from another computer, tunnel instead of exposing it: `ssh -L 5555:127.0.0.1:5555 your-machine`, then open the printed link locally. The token protects against other users and other websites, not against programs already running as your own user account, which can read the token file just as they can read `.env` or the database.
 
-**Windows:** the token file is protected by the permissions of the folder it lives in (your user profile normally restricts this to you); Sellbird doesn't apply POSIX file modes there.
+**Windows:** the token file is protected by the permissions of the folder it lives in (your user profile normally restricts this to you); Orqad Reach doesn't apply POSIX file modes there.
 
 Plain HTML, CSS and JavaScript served from `sellbird/web/`. No build step, no framework, no bundler — edit `app.css` and reload. Fonts are vendored, so it renders correctly with the network off.
 
@@ -22,20 +22,20 @@ Plain HTML, CSS and JavaScript served from `sellbird/web/`. No build step, no fr
 There is no sidebar. A dock floats at the bottom with six places, and Set up at its end. A count on a place means something is waiting there. The layout reads the size of its own frame, not the window, so it works the same in a browser, on a phone, and inside the 320 to 420 pixel side panel of an agent app such as Claude desktop or Codex. Today, Outbound, Calendar and Numbers each open with one sentence on where things stand.
 
 - **Today**: what your agent did since yesterday, then four headline figures with 14-day trends (each opens a chart and the list behind it), what is left to set up, and what needs you, most important first. **What Claude did here** opens the agent's log.
-- **Outbound**: **Waiting for you** is the Outbox, every draft next to what Sellbird knew when it wrote it and why that person was picked (`J`/`K` to move, `A` approve, `E` edit, `R` reject). **Replies** is every reply in the context of the emails that led to it; threads Sellbird handed to you come first, with **Hand back to Sellbird**, **Close** and **Reopen**. Then **Campaigns**, **Find businesses** (the provider menu with prices side by side, an estimate, then a run), **Signals** (the confirmation gate and the cohort builder) and **Social**.
+- **Outbound**: **Waiting for you** is the Outbox, every draft next to what Orqad Reach knew when it wrote it and why that person was picked (`J`/`K` to move, `A` approve, `E` edit, `R` reject). **Replies** is every reply in the context of the emails that led to it; threads Orqad Reach handed to you come first, with **Hand back to Orqad Reach**, **Close** and **Reopen**. Then **Campaigns**, **Find businesses** (the provider menu with prices side by side, an estimate, then a run), **Signals** (the confirmation gate and the cohort builder) and **Social**.
 - **Inbound**: **Leads**, **Texts** and **Mentions**, described below.
 - **People**: everyone found, by stage, searchable, with CSV export. **Companies** is the second view, sorted by a 0-100 fit score, with each company's status (emailed, draft waiting, or why not contacted). A name opens that person's page.
-- **Calendar**: a week or a month, with meetings, emails waiting for you, approved and scheduled, and sent. Sellbird records that a meeting was agreed; the time lives on your own calendar.
+- **Calendar**: a week or a month, with meetings, emails waiting for you, approved and scheduled, and sent. Orqad Reach records that a meeting was agreed; the time lives on your own calendar.
 - **Numbers**: people found, emails sent, replies and meetings over 7, 30 or 90 days or all time, by campaign, as charts over time and a found-to-meeting funnel. **Model usage** is the second view: Claude or Codex quota gauges and per-agent token counts, with no dollar figures, because a subscription is not billed per token.
-- **Set up**: grouped as **Get started** (the steps left, in order), **Sending** (Inboxes, Domains and email records, Sending mode and keys, Limits and rules, Opt-outs and bounces), **Finding people** (Your company, Signals, Find businesses), **Inbound** (Leads from your forms, Brand mentions, Texting and consent), **Your agent** (Connect and permissions), **Account** (Engine, Events and webhooks, Activity, Help, Appearance) and **Everything Sellbird does** (each part, on or off, with what is left to switch on). Each opens with a way back.
+- **Set up**: grouped as **Get started** (the steps left, in order), **Sending** (Inboxes, Domains and email records, Sending mode and keys, Limits and rules, Opt-outs and bounces), **Finding people** (Your company, Signals, Find businesses), **Inbound** (Leads from your forms, Brand mentions, Texting and consent), **Your agent** (Connect and permissions), **Account** (Engine, Events and webhooks, Activity, Help, Appearance) and **Everything Orqad Reach does** (each part, on or off, with what is left to switch on). Each opens with a way back.
 
 Under **Set up** there are also: **Email records** (MX, SPF, DKIM and DMARC on each sending domain, with what to change; read only), **Limits and rules** (the stop button, every sending limit, and anything that sends without you), **Opt-outs and bounces** (the never-email list, with the reason for each entry and a CSV export), **Texting and consent**, **Events and webhooks**, and **Your agent** (what your coding agent may do, a log of every call it made, and a switch that cuts it off at once; only you can switch it back on). A name on **People** opens that person's page: the deal (worth, next step, notes), every email, reply and text, their consent records, stage history and meetings.
 
-**Leads**, under Inbound, lists the people who came to you (a form email Sellbird read, or a lead you or your agent added), what each one sent, and where its first answer stands. It has a short form for adding one by hand and shows how leads arrive. See [inbound leads](inbound-leads.md).
+**Leads**, under Inbound, lists the people who came to you (a form email Orqad Reach read, or a lead you or your agent added), what each one sent, and where its first answer stands. It has a short form for adding one by hand and shows how leads arrive. See [inbound leads](inbound-leads.md).
 
-**Mentions**, under Inbound, lists where people wrote about you, a competitor or the thing you sell. Each one can become a lead, a reply you copy and post yourself, or a note. **What is watched**, opened from Mentions, is what is watched and where Sellbird looks. See [brand mentions](mentions.md).
+**Mentions**, under Inbound, lists where people wrote about you, a competitor or the thing you sell. Each one can become a lead, a reply you copy and post yourself, or a note. **What is watched**, opened from Mentions, is what is watched and where Orqad Reach looks. See [brand mentions](mentions.md).
 
-**Social**, under Outbound, lists the playbooks your agent writes posts from, with a switch for each, and the posts it drafted: waiting for you, approved and not yet posted, and recent. Sellbird posts nothing itself. See [social playbooks](social.md).
+**Social**, under Outbound, lists the playbooks your agent writes posts from, with a switch for each, and the posts it drafted: waiting for you, approved and not yet posted, and recent. Orqad Reach posts nothing itself. See [social playbooks](social.md).
 
 Addresses work as links: `#outbox`, `#signals`, `#calendar` and so on open that screen.
 
@@ -49,6 +49,33 @@ Colour is kept for meaning. The surface is neutral and a single accent, Pale Har
 Appearance has three states: `auto` follows your OS and is the default, or pick light or dark under Set up. Dark mode uses the same layout with a different set of colour tokens.
 
 ---
+
+## Several people, each with their own workspace
+
+`sellbird accounts --port 5556` puts an email sign-in in front of the dashboard. Everyone
+gets their own folder under `data/accounts/`: their own database, settings, keys, mailbox
+sign-in and engine, run as separate processes. The first workspace is the owner's: sign in
+with `DASHBOARD_LOGIN_EMAIL` and `DASHBOARD_LOGIN_PASSWORD` from `.env`, and the data
+already there stays where it is.
+
+On the **Users** page (top right, owner only), type someone's email and a password and
+press **Create user**. They can sign in at once. **New password** replaces a forgotten one.
+These passwords are kept only as salted hashes in `data/accounts.db`, and nothing else is
+needed.
+
+To let people sign up themselves, use [Supabase Auth](https://supabase.com/docs/guides/auth),
+which then holds their passwords. Put `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` in `.env`; the secret key and database
+password are never needed. In Supabase, under Authentication, URL Configuration, add
+`http://127.0.0.1:5556/account` to the redirect URLs, and keep "Confirm email" on.
+
+Then add their address under "Let someone choose their own password" on the Users page and
+send them the sign-up link. Anyone who signs up without being added waits for approval. Blocking someone
+signs them out, stops their engine and keeps their data.
+
+Everyone's emails are written with the Claude or ChatGPT login of the computer running
+Orqad Reach. Workspaces keep people using the app apart; they don't protect against someone
+who can run programs on that computer. The server listens on this computer only: to host
+it, put an HTTPS proxy in front and set `ACCOUNTS_PUBLIC_URL`.
 
 ## How the data is stored
 

@@ -18,7 +18,7 @@ not every row you hold.
 import logging
 from dataclasses import dataclass, field
 
-logger = logging.getLogger("sellbird.pipeline")
+logger = logging.getLogger("orqad_reach.pipeline")
 
 # How long a profile observation stays fresh. Re-reading a site every quarter
 # is what makes "they dropped their agency" a visible event.

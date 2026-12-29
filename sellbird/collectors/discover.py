@@ -36,7 +36,7 @@ import httpx
 from sellbird.models import Company
 from sellbird.recommended import link as recommended_link, tag_for_url
 
-logger = logging.getLogger("sellbird.collectors.discover")
+logger = logging.getLogger("orqad_reach.collectors.discover")
 
 TIMEOUT = httpx.Timeout(connect=10.0, read=45.0, write=10.0, pool=10.0)
 
@@ -282,7 +282,7 @@ def is_junk(domain: str, name: str = "") -> bool:
 # the settings table: a given city is looked up once, ever.
 
 NOMINATIM = "https://nominatim.openstreetmap.org/search"
-GEOCODE_UA = "Sellbird/0.1 (open-source sales agent; github.com/ethanplusai/sellbird)"
+GEOCODE_UA = "Orqad-Reach/0.1 (open-source sales agent; github.com/ethanplusai/sellbird)"
 
 
 async def geocode_city(state, city: str, radius_km: int = 40,
@@ -395,7 +395,7 @@ class DiscoveryQuery:
 
 
 # DataForSEO names places "Denver,Colorado,United States" — full state name,
-# no spaces after commas. Sellbird's geography is written the way people write
+# no spaces after commas. Orqad Reach's geography is written the way people write
 # it ("Denver, CO"), so US state abbreviations are expanded here. Anything
 # else passes through with its commas tightened; a name DataForSEO doesn't
 # know comes back as a task error, which the run reports.
@@ -544,7 +544,7 @@ class DataForSEOListings(DiscoveryProvider):
     free_tier = "$1 signup credit; $50 minimum deposit to go live"
     signup_url = recommended_link("dataforseo")
     env_keys = ("dataforseo_login", "dataforseo_password")
-    caveat = "No email addresses. Sellbird resolves those in a later stage."
+    caveat = "No email addresses. Orqad Reach resolves those in a later stage."
 
     TASK_COST = 0.012
     ITEM_COST = 0.00036
@@ -736,7 +736,7 @@ class DataForSEOMaps(DataForSEOSerp):
              "business's map position, rating, category and claimed status, "
              "including businesses with no website at all.")
     cost_note = "$0.002 per search of up to 100 results (Live)"
-    caveat = ("Map rank depends heavily on where the searcher stands; Sellbird "
+    caveat = ("Map rank depends heavily on where the searcher stands; Orqad Reach "
               "searches from the city centre at city zoom. Treat it as 'when we "
               "searched from downtown', not an absolute position.")
 
@@ -873,7 +873,7 @@ class TinyFish(DiscoveryProvider):
     free_tier = "free with a key, no card: 30 searches a minute, 500 an hour"
     signup_url = "https://agent.tinyfish.ai/api-keys"
     env_keys = ("tinyfish_api_key",)
-    caveat = ("Needs TINYFISH_API_KEY in .env. Sellbird paces itself to 30 searches "
+    caveat = ("Needs TINYFISH_API_KEY in .env. Orqad Reach paces itself to 30 searches "
               "a minute; a depth-30 phrase is 3 searches, so about 160 phrases an "
               "hour fit in the 500. No SERP_RANK: use Serper or DataForSEO SERP "
               "for rank signals.")
@@ -1069,24 +1069,27 @@ class OpenStreetMap(DiscoveryProvider):
     ENDPOINTS = (
         "https://overpass-api.de/api/interpreter",
         "https://overpass.kumi.systems/api/interpreter",
+        "https://overpass.nchc.org.tw/api/interpreter",
     )
     # Overpass etiquette for a shipped tool: modest volume, no parallelism.
     MIN_INTERVAL = 2.0
-    BACKOFF = 5.0
+    BACKOFF = 1.0
     # A free instance queues before it computes: node(1) — the smallest query
-    # Overpass accepts — measured 38s of pure waiting on a busy afternoon. The
-    # module-wide 45s read budget leaves nothing for a real query over a 40km
-    # radius, so Overpass gets its own and asks the server for a matching
-    # slice of execution time. Slow beats empty-handed, and a run that cannot
-    # afford the wait stops on MAX_PROSPECTS_PER_CYCLE, not on a timeout.
-    HTTP_TIMEOUT = httpx.Timeout(connect=10.0, read=120.0, write=10.0,
+    # Overpass accepts — measured 38s of pure waiting on a busy afternoon. Waiting
+    # that out stalled whole cycles, so each mirror gets a short turn, a little
+    # longer than the time the query asks the server for, and the next mirror
+    # is tried.
+    HTTP_TIMEOUT = httpx.Timeout(connect=5.0, read=35.0, write=5.0,
                                  pool=10.0)
-    SERVER_TIMEOUT = 90
+    SERVER_TIMEOUT = 30
     # Statuses that say "this mirror, right now" rather than "this query":
     # throttling, a gateway that lost its backend, an overloaded instance, a
     # timed-out one. Every one of them is another mirror's problem to solve, so
     # walk on. A 400 (bad query) or 404 is ours and fails here and now.
-    RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
+    # 406 included: overpass-api.de answers 406 when it dislikes the
+    # request shape/headers; another mirror may accept the same query,
+    # and walking on beats dying on the first mirror.
+    RETRY_STATUSES = frozenset({406, 429, 500, 502, 503, 504})
 
     # A friendly term maps to the OSM tags that actually carry those businesses.
     TAG_MAP = {
@@ -1099,6 +1102,10 @@ class OpenStreetMap(DiscoveryProvider):
         "attorney": ['office=lawyer'],
         "contractor": ['craft=builder', 'office=construction_company'],
         "landscap": ['craft=gardener', 'shop=garden_centre'],
+        "wholesale": ['shop=wholesale'],
+        "indian restaurant": ['cuisine=indian'],
+        "pakistani restaurant": ['cuisine=pakistani'],
+        "middle eastern restaurant": ['cuisine=middle_eastern', 'cuisine=arab'],
         # Spanish terms
         "ferreter": ['shop=hardware', 'shop=doityourself'],
         "supermercado": ['shop=supermarket'],
@@ -1148,8 +1155,8 @@ class OpenStreetMap(DiscoveryProvider):
         lat, lng, radius_km = (query.coordinate.split(",") + ["", "", ""])[:3]
         radius_m = int(float(radius_km or 25) * 1000)
         clauses = "".join(
-            f'node[{tag.split("=")[0]}={tag.split("=")[1]}](around:{radius_m},{lat},{lng});'
-            f'way[{tag.split("=")[0]}={tag.split("=")[1]}](around:{radius_m},{lat},{lng});'
+            f'node["{tag.split("=")[0]}"="{tag.split("=")[1]}"](around:{radius_m},{lat},{lng});'
+            f'way["{tag.split("=")[0]}"="{tag.split("=")[1]}"](around:{radius_m},{lat},{lng});'
             for tag in tags
         )
         body = (f"[out:json][timeout:{self.SERVER_TIMEOUT}];({clauses});"
@@ -1159,14 +1166,18 @@ class OpenStreetMap(DiscoveryProvider):
         # out readily under load. Walk the mirrors, then RAISE: returning []
         # would make a throttled run look exactly like a market with no
         # businesses in it.
-        headers = {"User-Agent": "Sellbird/0.1 (open-source sales agent; "
-                                 "github.com/ethanplusai/sellbird)"}
+        headers = {"User-Agent": "Orqad-Reach/0.1 (open-source sales agent; "
+                                 "github.com/ethanplusai/sellbird)",
+                   "Accept": "application/json"}
         r = None
         for i, endpoint in enumerate(self.ENDPOINTS):
             if i:
                 await asyncio.sleep(self.BACKOFF)
             try:
-                r = await client.post(endpoint, content=body.encode(),
+                # Overpass expects the QL in the form field `data`;
+                # posting raw QL as the body earns a 406 from
+                # overpass-api.de. data= form-encodes it correctly.
+                r = await client.post(endpoint, data={"data": body},
                                       headers=headers,
                                       timeout=self.HTTP_TIMEOUT)
             except httpx.HTTPError as e:
@@ -1174,8 +1185,9 @@ class OpenStreetMap(DiscoveryProvider):
                 continue
             if r.status_code not in self.RETRY_STATUSES:
                 break
-            logger.warning("osm: %s is throttling or down (%s) — trying the "
-                           "next mirror", endpoint, r.status_code)
+            logger.warning("osm: %s is throttling or down (%s: %s) — "
+                           "trying the next mirror", endpoint,
+                           r.status_code, (r.text or "")[:200])
         else:
             raise RuntimeError(
                 "Every public Overpass mirror is unavailable or throttling "

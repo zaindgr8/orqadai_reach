@@ -1,8 +1,8 @@
-"""Design the first-email offer with Sellbird (the dashboard's "Your offer").
+"""Design the first-email offer with Orqad Reach (the dashboard's "Your offer").
 
 Every first email ends by offering ``product.offer.entry``: something free and
 useful the sender can really deliver. The offer is the sender's call, so
-Sellbird helps design it instead of picking it alone:
+Orqad Reach helps design it instead of picking it alone:
 
 - ``suggest_offers`` asks the brain for a few offers that fit the product,
   each paired with the finding about a prospect that makes it the obvious
@@ -22,7 +22,7 @@ import yaml
 from sellbird.textio import read_user_text
 from sellbird.untrusted import UNTRUSTED_RULE, fence
 
-logger = logging.getLogger("sellbird.offer")
+logger = logging.getLogger("orqad_reach.offer")
 
 MAX_OFFER_CHARS = 300
 SUGGESTIONS = 4
@@ -38,7 +38,7 @@ A first email names one finding about the prospect (where they rank on Google,
 what their website lacks, a role they're hiring for, their reviews), says what
 that costs them, and ends by offering one free, useful thing as the next step to
 fix it. Suggest {n} offers for this business. Each must be:
-- tied to a finding Sellbird can really see about a prospect (search rank, the
+- tied to a finding Orqad Reach can really see about a prospect (search rank, the
   website, job posts, reviews, tools on the site, funding news);
 - specific and valuable on its own, so saying yes costs nothing ("a written plan
   for getting you onto page one", "a mockup of your homepage with online
@@ -162,7 +162,7 @@ def save_offer(config_file: Path, entry: str, ideas: list[str] | None = None) ->
     return config_file
 
 
-# ── Your company: everything Sellbird writes from, in one place ──────────
+# ── Your company: everything Orqad Reach writes from, in one place ──────────
 
 PROPOSED_KEY = "offer_proposed"
 
@@ -170,7 +170,7 @@ PROPOSED_KEY = "offer_proposed"
 EDITABLE = {
     "product": {"name": str, "description": str, "pricing": str, "key_benefits": list,
                 "objection_responses": dict},
-    "persona": {"name": str, "role": str, "tone": str},
+    "persona": {"name": str, "company": str, "role": str, "tone": str},
     "icp": {"industries": list, "titles": list, "company_size": str, "geography": list},
     "offer": {"entry": str, "booking_url": str},
     # CAN-SPAM's two lines under every cold email.
@@ -205,9 +205,55 @@ def company_view(config, root: Path, proposed: dict | None = None) -> dict:
         "offer": {**offer_view(config), "proposed": proposed or None},
         "compliance": {"postal_address": _compliance(config).postal_address,
                        "opt_out_line": _compliance(config).opt_out_line},
+        "website": next(iter(getattr(config.channels.email, "link_domains", None) or []), ""),
+        "trained": product_known(root),
         "knowledge": _skill_text(root, "product_knowledge"),
         "competitors": _skill_text(root, "competitive_intel"),
     }
+
+
+BLANK_KNOWLEDGE = "Nothing here yet."
+
+
+def product_known(root: Path) -> bool:
+    """Whether the website was read. A new workspace starts with a
+    placeholder file, which doesn't count."""
+    path = Path(root) / "skills" / "product_knowledge.md"
+    return path.is_file() and BLANK_KNOWLEDGE not in read_user_text(path)[:200]
+
+
+def company_gaps(config, root: Path) -> list[dict]:
+    """What Your company still lacks, for the Save all and check button.
+    Each gap names the field to jump to and whether sending needs it."""
+    from sellbird.trainer import UNTRAINED_COMPANY
+    p, s, icp = config.product, config.persona, config.icp
+    gaps: list[dict] = []
+
+    def need(ok, label, field, required=True):
+        if not ok:
+            gaps.append({"label": label, "field": field, "required": required})
+
+    need((s.company or "").strip() not in ("", UNTRAINED_COMPANY), "Company name", "co-s-company")
+    need((s.name or "").strip(), "Sender name", "co-s-name")
+    need((getattr(s, "email", "") or "").strip() and "yourcompany.com" not in (getattr(s, "email", "") or ""),
+         "Sender email: connect an inbox under Set up, Inboxes", "")
+    need((p.name or "").strip() not in ("", "Your Product"), "Product or service name", "co-p-name")
+    need((p.description or "").strip(), "Product description", "co-p-desc")
+    need(list(p.key_benefits or []), "Key benefits", "co-p-benefits", required=False)
+    need((p.pricing or "").strip(), "Pricing", "co-p-pricing", required=False)
+    need(list(icp.industries or []), "Industries you sell to", "co-i-industries")
+    need(list(icp.titles or []), "Job titles you email", "co-i-titles")
+    need(list(icp.geography or []), "Where your prospects are", "co-i-geo")
+    need((offer_view(config).get("entry") or "").strip(), "Your offer (what first emails end with)",
+         "offer-entry", required=False)
+    need((_compliance(config).postal_address or "").strip(), "Postal address (required in every cold email)",
+         "co-c-address")
+    # Optional: typing the product in by hand is enough. Reading the site adds
+    # detail (benefits, objections, competitors) the writer can draw on.
+    need(product_known(root),
+         "Read your website for extra detail (optional, or fill it in by hand)", "co-train-url",
+         required=False)
+    return gaps
 
 
 def _compliance(config):
@@ -250,7 +296,7 @@ def save_company(config_file: Path, section: str, fields: dict) -> dict:
     else:
         target = data.setdefault(section, {})
     if not isinstance(target, dict):
-        raise ValueError(f"{section} in {config_file.name} isn't a section Sellbird can edit")
+        raise ValueError(f"{section} in {config_file.name} isn't a section Orqad Reach can edit")
     target.update(cleaned)
     config_file.with_name(config_file.name + ".bak").write_text(raw, encoding="utf-8")
     config_file.write_text(yaml.safe_dump(data, default_flow_style=False, sort_keys=False,

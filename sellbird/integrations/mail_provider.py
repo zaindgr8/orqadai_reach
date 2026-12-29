@@ -1,6 +1,6 @@
-"""Mail provider abstraction — Sellbird owns its sending, Instantly optional.
+"""Mail provider abstraction — Orqad Reach owns its sending, Instantly optional.
 
-A MailProvider gives Sellbird full inbox control: send, read replies,
+A MailProvider gives Orqad Reach full inbox control: send, read replies,
 thread. Two native providers ship:
 
 - ``gmail``  — a Google Workspace / Gmail mailbox via the Gmail REST API
@@ -22,7 +22,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Protocol
 
-logger = logging.getLogger("sellbird.mail")
+logger = logging.getLogger("orqad_reach.mail")
 
 NATIVE_PROVIDERS = ("gmail", "smtp", "microsoft")
 
@@ -36,6 +36,9 @@ class SendResult:
     # The provider may have accepted the message (timeout, dropped connection,
     # 5xx after the request went out). Never retry: the Sender marks it unknown.
     uncertain: bool = False
+    # Nothing was sent because the mailbox couldn't sign in. Not this email's
+    # fault: the Sender keeps it approved and holds the rest.
+    signed_out: bool = False
 
 
 @dataclass(frozen=True)
@@ -156,7 +159,7 @@ def strip_quoted_reply(body: str) -> str:
     below it is ">"-marked (inline answers); when it isn't, everything from
     it on is the quote. An Outlook From:/Sent: block cuts the rest. Never
     returns nothing for a non-empty reply. The Handler also drops any line
-    that repeats what Sellbird sent, which catches quotes no header marks.
+    that repeats what Orqad Reach sent, which catches quotes no header marks.
     """
     text = (body or "").replace("\r\n", "\n")
     cut = len(text)
@@ -183,7 +186,7 @@ def looks_like_bounce(from_email: str, subject: str) -> bool:
 
 
 class MailProvider(ABC):
-    """A mailbox Sellbird can send from and read replies out of."""
+    """A mailbox Orqad Reach can send from and read replies out of."""
 
     # Whether send_email can add custom headers (List-Unsubscribe and such).
     carries_headers = False

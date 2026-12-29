@@ -107,3 +107,16 @@ function authFetch(path, opts) {
   o.referrerPolicy = 'same-origin';
   return fetch(url.href, o);
 }
+
+// The email and password sign-in: whether .env turns it on, and swapping
+// the email and password for the token. Neither carries a token.
+function signInRequest(path, body) {
+  const o = {mode: 'same-origin', credentials: 'omit', cache: 'no-store',
+             redirect: 'error', referrerPolicy: 'same-origin'};
+  if (body) {
+    o.method = 'POST';
+    o.headers = {'Content-Type': 'application/json'};
+    o.body = JSON.stringify(body);
+  }
+  return fetch(path, o);
+}
