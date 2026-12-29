@@ -923,13 +923,33 @@ async def save_company_route(request: Request):
     fields = (body or {}).get("fields")
     if not isinstance(fields, dict) or not fields:
         return JSONResponse({"success": False, "message": "Nothing to save."}, status_code=400)
+    config_file = _offer_config_file()
+    old_name = _persona_name(config_file) if section == "persona" else ""
     try:
-        save_company(_offer_config_file(), section, fields)
+        save_company(config_file, section, fields)
     except ValueError as e:
         return JSONResponse({"success": False, "message": f"Not saved: {e}."}, status_code=400)
     except Exception as e:
         return JSONResponse({"success": False, "message": f"Couldn't save: {e}"}, status_code=500)
-    return {"success": True, "message": "Saved. New emails use it from the next draft."}
+    message = "Saved. New emails use it from the next draft."
+    new_name = _persona_name(config_file) if section == "persona" else ""
+    if old_name and new_name and old_name != new_name:
+        state = _state()
+        await state.init_db()
+        resigned = await state.resign_waiting_drafts(old_name, new_name)
+        if resigned:
+            message += (f" {resigned} email{'s' if resigned != 1 else ''} waiting to go out "
+                        f"now sign{'' if resigned != 1 else 's'} off as {new_name.split(' ')[0]}.")
+    return {"success": True, "message": message}
+
+
+def _persona_name(config_file: Path) -> str:
+    """persona.name as saved in ``config_file``, or ""."""
+    try:
+        data = yaml.safe_load(config_file.read_text(encoding="utf-8")) or {}
+        return str(((data.get("persona") or {}).get("name")) or "").strip()
+    except Exception:
+        return ""
 
 
 @app.get("/api/company/check")

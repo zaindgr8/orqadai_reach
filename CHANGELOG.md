@@ -33,7 +33,12 @@ minor versions can still change behaviour.
   tool: Orqad Reach shows what it will add, checks each address, writes to the
   good ones and handles the replies. Website, industry and city are used too. A
   row with a website and no email becomes a company where the Scout looks for a
-  person. `sellbird import` reads the same columns.
+  person. `sellbird import` reads the same columns. A plain list of addresses
+  with no header row works too.
+- **Changing your name re-signs waiting emails.** Cold emails not sent yet that
+  were signed with the old name use the new one.
+- **Market research sites are skipped** when looking for companies, and each
+  company is filed under the industry its own homepage shows.
 
 ### Changed
 

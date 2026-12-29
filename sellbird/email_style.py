@@ -223,6 +223,21 @@ def full_sign_off(config, body: str) -> str:
                               getattr(persona, "role", "") or "", getattr(persona, "company", "") or "")
 
 
+def resign(body: str, old_name: str, new_name: str) -> str:
+    """``body`` signed by ``new_name`` when it ends in ``old_name``'s first
+    name on its own line, as the Writer signs a draft; otherwise unchanged,
+    so a sign-off someone typed by hand stays theirs."""
+    old = (old_name or "").strip().split(" ")[0] if (old_name or "").strip() else ""
+    new = (new_name or "").strip().split(" ")[0] if (new_name or "").strip() else ""
+    lines = (body or "").rstrip().split("\n")
+    if not old or not new or old == new or len(lines) < 2:
+        return body
+    if lines[-1].strip() != old or lines[-2].strip():
+        return body
+    lines[-1] = new
+    return "\n".join(lines)
+
+
 def with_sign_off(body: str, name: str) -> str:
     """``body`` ending in the sender's first name on its own line, and no
     other sign-off.

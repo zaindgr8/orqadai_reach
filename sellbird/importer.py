@@ -4,7 +4,8 @@ A CSV with a header row. ``email`` or ``website`` is required;
 ``first_name``, ``last_name`` (or one ``name`` column), ``title``,
 ``company``, ``phone``, ``linkedin_url``, ``industry`` and ``location`` are
 used when present, under the usual spellings. A row with a website and no
-email becomes a company, and the Scout looks for a person there. Each
+email becomes a company, and the Scout looks for a person there. A list with
+no header works too: one address per line, or "Name <address>". Each
 address is checked the same way a found one is, so an imported person is
 labelled verified, risky, invalid or guess, and a guess is never sent to.
 
@@ -63,6 +64,34 @@ def _clean(value, limit: int = 200) -> str:
     return re.sub(r"\s+", " ", str(value or "")).strip()[:limit]
 
 
+# "Jane Doe <jane@acme.example>" or a bare address, as pasted from a mail client.
+_LIST_LINE = re.compile(r"^\s*(?:\"?([^\"<>,;]*?)\"?\s*<)?([^@\s,;<>]+@[^\s,;<>]+?)>?\s*$")
+
+
+def _is_plain_list(text: str) -> bool:
+    """A pasted list with no header row: its first line is an address."""
+    first = next((line for line in text.splitlines() if line.strip()), "")
+    return bool(_LIST_LINE.match(first)) or ("@" in first and "," not in first)
+
+
+def _plain_list_as_csv(text: str) -> str:
+    """One person per line (an address, or a name and an address in angle
+    brackets; commas, semicolons and spaces between addresses work too), as
+    a CSV with a name and an email column."""
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow(["name", "email"])
+    for line in text.splitlines():
+        match = _LIST_LINE.match(line)
+        if match:
+            writer.writerow([(match.group(1) or "").strip(), match.group(2)])
+            continue
+        for part in re.split(r"[\s,;]+", line):
+            if part.strip():
+                writer.writerow(["", part.strip("<>\"'")])
+    return out.getvalue()
+
+
 def site_domain(website: str) -> str:
     """acme.example from any way of writing the site, or "" when it isn't
     the business's own."""
@@ -92,6 +121,8 @@ def read_rows(text: str, companies: list[dict] | None = None) -> tuple[list[dict
     address is kept once. Rows with a website and no email are added to
     ``companies`` when a list is given."""
     text = text.lstrip("﻿")
+    if _is_plain_list(text):
+        text = _plain_list_as_csv(text)
     reader = csv.DictReader(io.StringIO(text), delimiter=_separator(text))
     if not reader.fieldnames:
         return [], ["The file is empty."]
